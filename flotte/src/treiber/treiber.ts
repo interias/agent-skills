@@ -328,8 +328,9 @@ export interface FlottenEpic extends EpicZustand {
   gateSeit?: string | null;
   /** #199: after a limit with a reset time or a 429: nothing runs on the mission or its account before this time, ISO */
   limitBis?: string | null;
+  /** #257: blocked only because a predecessor is blocked or aborted; taken back once none is */
+  kaskade?: boolean;
   /** #199: the cause of a block, shown before its reason on the bridge */
-  kaskade?: boolean; // #257: blocked only because a predecessor is blocked or aborted
   haltUrsache?: 'Limit' | 'Erlaubnis' | 'anderes' | 'Mensch' | null;
   /** parked: the run ended without a PR and named the person's step (`Mensch:` in FLOTTE-ENDE) */
   mensch?: MenschSchritt | null;
@@ -1353,8 +1354,8 @@ class Treiber {
       geaendert = false;
       for (const b of this.bilder) {
         const ep = this.epic(b.nr);
-        if (ep.stufe !== 'blockiert' || toter(b.nach) || !(ep.kaskade || (!ep.haltUrsache && /^Vorgänger #d+ ist /.test(ep.notiz)))) continue;
-        const vor = /#(d+)/.exec(ep.notiz)?.[1];
+        if (ep.stufe !== 'blockiert' || toter(b.nach) || !(ep.kaskade || (!ep.haltUrsache && /^Vorgänger #\d+ ist /.test(ep.notiz)))) continue;
+        const vor = /#(\d+)/.exec(ep.notiz)?.[1];
         Object.assign(ep, { stufe: 'wartend', kaskade: false, notiz: '' });
         this.ereignis(b.nr, `wieder eingereiht: Vorgänger #${vor ?? b.nach[0]} ist nicht mehr blockiert`);
         geaendert = true;

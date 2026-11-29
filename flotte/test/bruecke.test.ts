@@ -504,6 +504,21 @@ describe('Flottenbrücke (#28)', () => {
     }
   }, T);
 
+  it('#257: a cascade block written by the old code (no mark, only the note) is taken back too', async () => {
+    const b = await attrappe(() => null);
+    try {
+      const t = aufbau({ bodies: { 3: '## Betroffene Module\n- a', 4: '> **Reihenfolge:** nach #3\n\n## Betroffene Module\n- b' } });
+      const z0 = leer(t.repo);
+      z0.epics['4'] = { ...neuesEpic(4), stufe: 'blockiert', notiz: 'Vorgänger #3 ist blockiert', haltUrsache: null } as never;
+      schreibeZustand(flotteDir(t.repo), z0);
+      const z = await fahre(t.einstellung(drehbuch([lauf(3, [{ text: ende(3, 13) }]), lauf(4, [{ text: ende(4, 14) }])]), [3, 4], { bruecke: b.url, maxDauerMs: 60_000 }), t.welt);
+      expect(z.epics['4'].stufe).toBe('fertig');
+      expect(z.ereignisse.some((e) => e.epic === 4 && /^wieder eingereiht: Vorgänger #3 /.test(e.text))).toBe(true);
+    } finally {
+      await b.zu();
+    }
+  }, T);
+
   it('#135: a blocked mission given up on the bridge: then the deployment ends', async () => {
     const b = await attrappe(() => null, { handlung: (x) => (x.epics[0]?.stufe === 'blockiert' ? { epic: 3, art: 'aufgeben' } : null) });
     try {
