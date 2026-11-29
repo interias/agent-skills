@@ -3,11 +3,11 @@
 // the mark against comparable missions; the line of the PR without any share of the plan's limit.
 
 import { describe, expect, it } from 'vitest';
-import { appendFileSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, mkdtempSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { leseTokens } from '../src/tokens.ts';
-import { anteilWoche, auswerten, Fundstellen, imFenster, logbuchZeile, prBodyMitVerbrauch, prZeile, STUNDE, SUCHE_MS, warnungen, wochenRate, Zaehler, type Quelle } from '../src/treiber/missionsverbrauch.ts';
+import { anteilWoche, auswerten, Fundstellen, imFenster, Kontoverbrauch, logbuchZeile, prBodyMitVerbrauch, prZeile, STUNDE, SUCHE_MS, warnungen, WOCHE, wochenRate, Zaehler, type Quelle } from '../src/treiber/missionsverbrauch.ts';
 
 const T0 = Date.parse('2026-11-25T08:00:00Z');
 
@@ -250,5 +250,57 @@ describe('the PR line and the logbook: tokens, never a share of the plan\'s limi
   it('the logbook carries the end sum with the weighted tokens and the estimated share', () => {
     expect(logbuchZeile(tokens, 3.1)).toBe('Verbrauch der Mission: 2,4 Mio Tok (Eingabe 12 Tsd, Cache-Schreiben 180 Tsd, Cache-Lesen 2,2 Mio, Ausgabe 40 Tsd), Cache 92 %, gewichtet 657 Tsd, ≈3,1 % Woche');
     expect(logbuchZeile(tokens, null)).toBe('Verbrauch der Mission: 2,4 Mio Tok (Eingabe 12 Tsd, Cache-Schreiben 180 Tsd, Cache-Lesen 2,2 Mio, Ausgabe 40 Tsd), Cache 92 %, gewichtet 657 Tsd');
+  });
+});
+
+describe('Kontoverbrauch: all transcripts of an account in the window (#259)', () => {
+  const schreibe = (pfad: string, zeilen: string[]) => {
+    mkdirSync(join(pfad, '..'), { recursive: true });
+    writeFileSync(pfad, `${zeilen.join('\n')}\n`);
+  };
+
+  it('weighs mission, foreign project, hand session and subagent alike; the rate comes from that sum, not from the missions', () => {
+    const konto = ordner();
+    const p = join(konto, 'projects');
+    schreibe(join(p, 'projekt-a', 'mission.jsonl'), [nachricht('a1', 0, { o: 100_000 })]);
+    schreibe(join(p, 'projekt-b', 'hand.jsonl'), [nachricht('b1', 0, { o: 100_000 }), nachricht('b2', 60_000, { o: 100_000 })]);
+    schreibe(join(p, 'projekt-b', 'hand', 'subagents', 'agent-1.jsonl'), [nachricht('s1', 0, { o: 100_000 })]);
+    const k = new Kontoverbrauch(konto, () => T0 + 10 * 60_000);
+    const mission = 500_000;
+    const alle = k.gewichtet(T0 - WOCHE, T0 + STUNDE);
+    expect(alle).toBe(2_000_000);
+    expect(wochenRate(10, alle)).toBe(5);
+    expect(wochenRate(10, mission)).toBeNull();
+  });
+
+  it('counts only the window and reads on: a file before the window is skipped, a new line is added, an old one not twice', () => {
+    const konto = ordner();
+    const p = join(konto, 'projects', 'x');
+    let jetzt = T0 + 10 * 60_000;
+    const alt = join(p, 'alt.jsonl');
+    const neu = join(p, 'neu.jsonl');
+    schreibe(alt, [nachricht('o1', -9 * 24 * STUNDE, { o: 100_000 })]);
+    utimesSync(alt, new Date(T0 - 9 * 24 * STUNDE), new Date(T0 - 9 * 24 * STUNDE));
+    schreibe(neu, [nachricht('n1', 0, { o: 100_000 })]);
+    const k = new Kontoverbrauch(konto, () => jetzt, 0);
+    expect(k.gewichtet(T0 - WOCHE, T0 + STUNDE)).toBe(500_000);
+    expect(k.nachrichten.has('o1')).toBe(false);
+    appendFileSync(neu, `${nachricht('n2', 60_000, { o: 100_000 })}\n`);
+    jetzt += 60_000;
+    expect(k.gewichtet(T0 - WOCHE, T0 + STUNDE)).toBe(1_000_000);
+  });
+
+  it('looks at the disk at most every interval', () => {
+    const konto = ordner();
+    const p = join(konto, 'projects', 'x', 'a.jsonl');
+    schreibe(p, [nachricht('n1', 0, { o: 100_000 })]);
+    let jetzt = T0 + 10 * 60_000;
+    const k = new Kontoverbrauch(konto, () => jetzt, 5 * 60_000);
+    expect(k.gewichtet(T0 - WOCHE, T0 + STUNDE)).toBe(500_000);
+    appendFileSync(p, `${nachricht('n2', 60_000, { o: 100_000 })}\n`);
+    jetzt += 60_000;
+    expect(k.gewichtet(T0 - WOCHE, T0 + STUNDE)).toBe(500_000);
+    jetzt += 5 * 60_000;
+    expect(k.gewichtet(T0 - WOCHE, T0 + STUNDE)).toBe(1_000_000);
   });
 });

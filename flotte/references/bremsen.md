@@ -44,9 +44,9 @@ und ihrer Subagenten nur das Neue (Lesestand je Datei; die Sitzungen aus den Ini
 `laeufe/`) und zählt jede `message.id` einmal: Eingabe, Cache-Schreiben, Cache-Lesen, Ausgabe, die
 gewichtete Summe (Eingabe + 1,25 Schreiben + 0,1 Lesen + 5 Ausgabe) und die Cache-Quote, je Paket und
 Rolle. Frageblöcke des Admirals und Triage-Läufe zählen nicht mit. Der **Wochenanteil** ist geschätzt
-(„≈“): der gemessene Wochenanteil des Kontos geteilt durch die gewichteten Tokens aller Missionsläufe
-darauf im laufenden Wochenfenster (ab 1 Mio, sonst gilt die letzte Messung), mal die gewichteten
-Tokens der Mission; weil andere Arbeit auf dem Konto mitzählt, liegt er eher zu hoch. Die Brücke
+(„≈“): der gemessene Wochenanteil des Kontos geteilt durch die gewichteten Tokens aller Arbeit
+auf dem Konto (alle Transkripte, auch Sitzungen von Hand und andere Projekte) im laufenden
+Wochenfenster (ab 1 Mio, sonst gilt die letzte Messung), mal die gewichteten Tokens der Mission; die Modelle sind dabei nicht unterschiedlich gewichtet. Die Brücke
 markiert die Zahl ab dem Doppelten des Mittels vergleichbarer abgeschlossener Missionen (gleiche
 Paketzahl ± 1, sonst alle; aus `messungen.jsonl`) oder bei einer Cache-Quote unter 70 % ab 500 000
 Eingabe-Tokens; nichts hält deshalb an. Die Endsumme steht im Logbuch der Brücke und ohne Anteil am
