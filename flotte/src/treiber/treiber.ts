@@ -328,6 +328,8 @@ export interface FlottenEpic extends EpicZustand {
   gateSeit?: string | null;
   /** #199: after a limit with a reset time or a 429: nothing runs on the mission or its account before this time, ISO */
   limitBis?: string | null;
+  /** #257: blocked only because a predecessor is blocked or aborted; taken back once none is */
+  kaskade?: boolean;
   /** #199: the cause of a block, shown before its reason on the bridge */
   haltUrsache?: 'Limit' | 'Erlaubnis' | 'anderes' | 'Mensch' | null;
   /** parked: the run ended without a PR and named the person's step (`Mensch:` in FLOTTE-ENDE) */
@@ -1346,12 +1348,27 @@ class Treiber {
   }
 
   belege(): void {
+    // #257: a cascade is taken back once no predecessor is blocked or aborted, up to a fixpoint so chains resolve at once
+    // (states of the old code carry no mark: no cause and the note prefix count as the cascade)
+    const toter = (nach: number[]) => nach.find((n) => ['blockiert', 'abgebrochen'].includes(this.epic(n)?.stufe ?? ''));
+    for (let geaendert = true; geaendert; ) {
+      geaendert = false;
+      for (const b of this.bilder) {
+        const ep = this.epic(b.nr);
+        if (ep.stufe !== 'blockiert' || toter(b.nach) || !(ep.kaskade || (!ep.haltUrsache && /^Vorgänger #\d+ ist /.test(ep.notiz)))) continue;
+        const vor = /#(\d+)/.exec(ep.notiz)?.[1];
+        Object.assign(ep, { stufe: 'wartend', kaskade: false, notiz: '' });
+        this.ereignis(b.nr, `wieder eingereiht: Vorgänger #${vor ?? b.nach[0]} ist nicht mehr blockiert`);
+        geaendert = true;
+      }
+    }
     // epics whose predecessor will never be merged cannot start
     for (const b of this.bilder) {
       const ep = this.epic(b.nr);
-      const tot = b.nach.find((n) => ['blockiert', 'abgebrochen'].includes(this.epic(n)?.stufe ?? ''));
+      const tot = toter(b.nach);
       if (ep.stufe === 'wartend' && tot) {
         ep.stufe = 'blockiert';
+        ep.kaskade = true;
         ep.notiz = `Vorgänger #${tot} ist ${stufeText(this.epic(tot).stufe)}`;
         this.ereignis(b.nr, ep.notiz);
       }
@@ -2047,7 +2064,7 @@ Dein Schritt bald: ${a.mensch_spaeter}` : text);
     // einreihen: the counters start over; with a session the run continues where it stopped,
     // unless an order edge added meanwhile names a predecessor not merged yet (#133)
     const grund = ep.haltGrund?.split('\n')[0] ?? ep.notiz;
-    Object.assign(ep, { neustarts: 0, fortsetzungen: 0, nachfragen: 0, leerlaeufe: 0, sperren: [], mergeVersuche: 0, gateWiederholungen: 0, basisKonflikte: 0, gateAussenWiederholt: false, konfliktGemeldet: false, prBereitGemeldet: false, haltGrund: null, haltUrsache: null, haltZeit: null, mensch: null, ursache: null, aufgegebenAm: null, notiz: 'neu eingereiht vom Menschen' });
+    Object.assign(ep, { neustarts: 0, fortsetzungen: 0, nachfragen: 0, leerlaeufe: 0, sperren: [], mergeVersuche: 0, gateWiederholungen: 0, basisKonflikte: 0, gateAussenWiederholt: false, konfliktGemeldet: false, prBereitGemeldet: false, haltGrund: null, haltUrsache: null, haltZeit: null, kaskade: false, mensch: null, ursache: null, aufgegebenAm: null, notiz: 'neu eingereiht vom Menschen' });
     // #135: a mission of an earlier deployment joins this one, so occupancy, order edges and the end count it
     if (!this.e.epics.includes(ep.nr)) {
       this.e.epics = [...this.e.epics, ep.nr];
