@@ -314,6 +314,7 @@ export const KONTO_TAKT_MS = 3 * 60_000;
 export class Kontoverbrauch {
   private z = new Zaehler();
   private zuletzt = -Infinity;
+  private stunden: ReturnType<typeof auswerten>['stunden'][string] | undefined;
 
   constructor(private konto: string, private jetzt: () => number = Date.now, private takt = KONTO_TAKT_MS) {}
 
@@ -326,8 +327,10 @@ export class Kontoverbrauch {
     if (this.jetzt() - this.zuletzt >= this.takt) {
       this.zuletzt = this.jetzt();
       this.lies(join(ausHeim(this.konto), 'projects'), von);
+      // summed once per look: the driver asks every turn, a week of messages is large
+      this.stunden = auswerten(this.z.nachrichten.values()).stunden[this.konto];
     }
-    return imFenster(auswerten(this.z.nachrichten.values()).stunden[this.konto], von, bis).gewichtet;
+    return imFenster(this.stunden, von, bis).gewichtet;
   }
 
   private lies(ordner: string, von: number): void {
