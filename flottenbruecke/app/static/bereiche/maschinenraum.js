@@ -804,7 +804,7 @@ ${stand ? `<p class="mr-stand">${stand}</p>` : ''}<div class="mr-offen" id="${id
   };
 
   async function anzeigeKnopf(ev, el) {
-    const b = ev.target.closest('[data-anzeige]');
+    const b = ev.target.closest('button[data-anzeige]');
     const status = b.closest('.knoepfe').querySelector('.status');
     if (!(await klartext.setzen(b.dataset.anzeige))) {
       status.className = 'status schlecht';
@@ -946,7 +946,7 @@ ${stand ? `<p class="mr-stand">${stand}</p>` : ''}<div class="mr-offen" id="${id
       else if (ev.target.closest('[data-nachziehen]')) werftKnopf(ev, 'nachziehen');
       else if (ev.target.closest('[data-freigeben]')) werftKnopf(ev, 'migration_freigeben');
       else if (ev.target.closest('[data-push]')) push(ev);
-      else if (ev.target.closest('[data-anzeige]')) anzeigeKnopf(ev, el);
+      else if (ev.target.closest('button[data-anzeige]')) anzeigeKnopf(ev, el);  // <html> carries data-anzeige too (klartext.js)
       else if (ev.target.closest('[data-einspielen]')) einspielenKnopf(ev);
       else if (ev.target.closest('[data-konto]')) kontoKnopf(ev);
       else if (ev.target.closest('[data-forge-verknuepfen]')) forgeKnopf(ev);

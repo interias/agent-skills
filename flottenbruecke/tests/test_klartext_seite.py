@@ -241,3 +241,16 @@ def test_seite_und_push_ersetzen_gleich(welt):
     for sprachraum, erwartet in faelle:
         assert seite.evaluate('(s) => klartext.ersetze(s)', sprachraum) == erwartet == klartext.ersetze(sprachraum)
     seite.context.close()
+
+
+def test_knoepfe_im_maschinenraum_reagieren_trotz_anzeige_am_html(welt):
+    # #246 sets data-anzeige on <html>: a click handler asking closest('[data-anzeige]') caught every click
+    seite, fehler = _seite(welt, cookie=welt['cookie'])
+    seite.goto(welt['basis'] + '/#maschinenraum')
+    knopf = seite.locator('.mr-banner [data-einspielen]')
+    knopf.wait_for()
+    knopf.click()
+    seite.wait_for_function('() => document.querySelector("#ja-dialog").open')
+    assert 'einspielen' in seite.locator('#ja-text').inner_text()
+    assert fehler == []
+    seite.context.close()
