@@ -211,16 +211,17 @@ export function gateLauf(eintraege: AgentEintrag[]): { n: number; seit: string |
 
 /**
  * The spec packages a commit subject says are merged, as `<spec>-p<k>`: `Merge … agent/<spec>-p<k>-…`,
- * `… (#<spec>-p<k>)` and `Merge #<spec>-p<k>: …`.
+ * `… (#<spec>-p<k>)` and `Merge #<spec>-p<k>: …`; of a merge commit also `<word> #<spec>-p<k>: …`.
  */
-export function specAusBetreff(betreff: string): string[] {
-  return [...betreff.matchAll(/^Merge\b.*?\bagent\/(\d+-[pP]\d+)(?:-|\b)/g), ...betreff.matchAll(/\(#(\d+-[pP]\d+)\)/g), ...betreff.matchAll(/^Merge #(\d+-[pP]\d+):/g)].map((m) => m[1].toLowerCase());
+export function specAusBetreff(betreff: string, merge = false): string[] {
+  return [...betreff.matchAll(/^Merge\b.*?\bagent\/(\d+-[pP]\d+)(?:-|\b)/g), ...betreff.matchAll(/\(#(\d+-[pP]\d+)\)/g), ...betreff.matchAll(merge ? /^\p{L}+ #(\d+-[pP]\d+):/gu : /^Merge #(\d+-[pP]\d+):/g)].map((m) => m[1].toLowerCase());
 }
 
 /**
  * The child numbers a commit subject says are merged: `Merge … agent/<nr>-…`, `… (#<nr>)` and
- * `Merge #<nr>: …`. A number anywhere else ("Refs #409", "#4090") does not count.
+ * `Merge #<nr>: …`; of a merge commit (two parents) `<word> #<nr>: …` in any wording, as
+ * `Andocken #572: …`. A number anywhere else ("Refs #409", "#4090") does not count.
  */
-export function kinderAusBetreff(betreff: string): number[] {
-  return [...betreff.matchAll(/^Merge\b.*?\bagent\/(\d+)(?:-|\b)/g), ...betreff.matchAll(/\(#(\d+)\)/g), ...betreff.matchAll(/^Merge #(\d+):/g)].map((m) => Number(m[1]));
+export function kinderAusBetreff(betreff: string, merge = false): number[] {
+  return [...betreff.matchAll(/^Merge\b.*?\bagent\/(\d+)(?:-|\b)/g), ...betreff.matchAll(/\(#(\d+)\)/g), ...betreff.matchAll(merge ? /^\p{L}+ #(\d+):/gu : /^Merge #(\d+):/g)].map((m) => Number(m[1]));
 }
