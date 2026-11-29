@@ -734,9 +734,7 @@ belegt, nicht gesichtet"** gekennzeichnet, nie stillschweigend als gesichtet abg
 Sobald ein Paket abgenommen ist, wandert es **sofort** in den Missions-Branch, nicht gesammelt am Ende,
 damit jedes spätere Paket schon auf ihm beginnt.
 
-1. Im Missions-Worktree: `git merge --no-ff --no-edit agent/<nr>-<slug>`. Der Titel des
-   Andock-Commits bleibt Gits eigener (`Merge branch 'agent/<nr>-…'`): Treiber und Brücke lesen
-   daran ab, welches Paket fertig ist. Wer einen eigenen Titel braucht, schreibt `Merge #<nr>: …`.
+1. Im Missions-Worktree: `git merge --no-ff --no-edit agent/<nr>-<slug>` (Titel unverändert: daran liest die Brücke „fertig“ ab).
 2. Die betroffenen Suiten auf dem Missions-Branch fahren — **nur wenn das Andocken etwas anderes ergibt,
    als du in 4c geprüft hast.** Endet `git diff --quiet agent/<nr>-<slug> HEAD` mit 0, ist der
    Baum nach dem Andocken derselbe wie im Paket-Worktree (kein anderes Paket wurde dazwischen
