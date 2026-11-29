@@ -170,6 +170,64 @@ describe('Merge-Muster im Epic-Branch (#51)', () => {
     expect(kinderAusBetreff('Merge branch agent/4090-x')).toEqual([4090]);
   });
 
+  it('a merge commit (two parents) counts by "<word> #<nr>: …" in any wording, an ordinary commit does not', () => {
+    expect(kinderAusBetreff('Andocken #572: Bühne 3D/2D', true)).toEqual([572]);
+    expect(kinderAusBetreff('Dock #12: x', true)).toEqual([12]);
+    expect(kinderAusBetreff('Andocken #572: Bühne 3D/2D')).toEqual([]);
+    for (const s of ['Andocken: #572 Bühne', 'Siehe auch #572: x', 'Andocken #572 Bühne']) expect(kinderAusBetreff(s, true)).toEqual([]);
+    expect(specAusBetreff('Andocken #45-p2: Schema', true)).toEqual(['45-p2']);
+    expect(specAusBetreff('Andocken #45-p2: Schema')).toEqual([]);
+  });
+
+  it('the driver marks a child docked by a merge commit "Andocken #<nr>: …" as fertig and reports a merge commit it cannot read once', async () => {
+    const b = await attrappe();
+    try {
+      const t = aufbau({ bodies: { 3: '## Betroffene Module\n- m3\n\n- [ ] #11\n- [ ] #12' }, titel: { 11: 'A', 12: 'B' }, labels: { 11: ['status/in-arbeit'], 12: ['status/in-arbeit'] } });
+      const git = (datum: string, ...a: string[]) => aufrufen('git', ['-C', t.repo, '-c', 'user.name=t', '-c', 'user.email=t@example.org', ...a], { env: { ...process.env, GIT_COMMITTER_DATE: datum, GIT_AUTHOR_DATE: datum } });
+      git('2026-01-01T08:00:00Z', 'commit', '-q', '--allow-empty', '-m', 'Start');
+      const basis = git('2026-01-01T08:00:00Z', 'rev-parse', '--abbrev-ref', 'HEAD').stdout.trim();
+      git('2026-01-01T08:00:00Z', 'branch', 'epic/3-x');
+      git('2026-01-01T08:00:00Z', 'checkout', '-q', '-b', 'paket-a');
+      git('2026-01-02T08:00:00Z', 'commit', '-q', '--allow-empty', '-m', 'Schema');
+      git('2026-01-02T08:00:00Z', 'checkout', '-q', '-b', 'paket-b', 'epic/3-x');
+      git('2026-01-02T08:30:00Z', 'commit', '-q', '--allow-empty', '-m', 'Oberfläche');
+      git('2026-01-02T08:30:00Z', 'checkout', '-q', 'epic/3-x');
+      git('2026-01-02T09:00:00Z', 'merge', '-q', '--no-ff', '-m', 'Andocken #11: Schema', 'paket-a');
+      git('2026-01-02T10:00:00Z', 'merge', '-q', '--no-ff', '-m', 'Oberfläche angedockt', 'paket-b');
+      git('2026-01-02T10:00:00Z', 'checkout', '-q', basis);
+      git('2026-01-02T10:00:00Z', 'branch', '-q', '-D', 'paket-a', 'paket-b');
+      const buch = drehbuch([lauf(3, [{ warte: 300 }, { text: ende(3, 13) }])]);
+      const z = await fahre(t.einstellung(buch, [3], { bruecke: b.url }), t.welt);
+      const pakete = b.berichte.find((x) => x.epics[0].pakete.length)!.epics[0].pakete;
+      expect(pakete.map((p) => [p.nr, p.stand, p.ende])).toEqual([
+        [11, 'fertig', '2026-01-02T09:00:00.000Z'],
+        [12, 'laeuft', null],
+      ]);
+      const unlesbar = z.ereignisse.filter((x) => /Andock-Commit ohne Paketnummer/.test(x.text));
+      expect(unlesbar).toHaveLength(1);
+      expect(unlesbar[0]).toMatchObject({ epic: 3 });
+      expect(unlesbar[0].text).toContain('„Oberfläche angedockt“');
+    } finally {
+      await b.zu();
+    }
+  }, T);
+
+  it('a call of an Ingenieur or Erster Offizier without a package number is reported once in the logbook', async () => {
+    const b = await attrappe();
+    try {
+      const t = aufbau({ bodies: { 3: '## Betroffene Module\n- m3\n\n- [ ] #11' }, titel: { 11: 'A' }, labels: { 11: ['status/in-arbeit'] } });
+      const agent = (typ: string, beschreibung: string) => werkzeug('Agent', { subagent_type: typ, description: beschreibung, prompt: 'x' }, 'ok');
+      const buch = drehbuch([lauf(3, [...agent('ingenieur-standard', 'Ingenieur Schema'), ...agent('erster-offizier-standard', 'Reviewer #11 A'), ...agent('Explore', 'Umsehen'), { warte: 300 }, { text: ende(3, 13) }])]);
+      const z = await fahre(t.einstellung(buch, [3], { bruecke: b.url }), t.welt);
+      const ohne = z.ereignisse.filter((x) => /ohne Paketnummer/.test(x.text));
+      expect(ohne).toHaveLength(1);
+      expect(ohne[0]).toMatchObject({ epic: 3 });
+      expect(ohne[0].text).toContain('„Ingenieur Schema“');
+    } finally {
+      await b.zu();
+    }
+  }, T);
+
   it('the driver marks a child merged as "Merge #<nr>: …" as fertig, while "Refs #<nr>" does not', async () => {
     const b = await attrappe();
     try {

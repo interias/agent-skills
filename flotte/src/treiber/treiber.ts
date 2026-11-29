@@ -42,7 +42,7 @@ import { schreibeTafel } from './tafel.ts';
 import { type BerichtEinstellung, EINSTELLUNGEN, type EinstellungName, type Herkunft, istName, lies as liesEinstellung, LERN_OHNE_ISSUE, NAMEN, NUR_NACH_GATE, setze as setzeEinstellung, START_PARAMETER, type Stellung, type Wert, wirksameStellung, type WirksameStellung, zeige } from './einstellungen.ts';
 import { aufruf as meldungsAufruf, empfehlungText, ereignisse as meldungsEreignisse, inhalt as meldungsInhalt } from './meldung.ts';
 import { EINGESPIELT, type Eingespielt, einspielen, liesStand, type MainStand, mainStand, mitSperre, HUELLE, NEUSTART, neustarten, type SkillStand, STAND_MS } from './stand.ts';
-import { ableiten, type AgentEintrag, belegt, eintraegeAus, fuegeAn, gateLauf, kinderAusBetreff, specAusBetreff } from '../werkzeuge/detail.ts';
+import { ableiten, type AgentEintrag, aufrufeOhnePaket, belegt, eintraegeAus, fuegeAn, gateLauf, kinderAusBetreff, specAusBetreff } from '../werkzeuge/detail.ts';
 import { getroffen, liesMessungen, type Messung, paketeAusLogs, prognoseBacklog, prognoseEpic, schreibeMessung, type Spanne, stand as prognoseStand } from '../werkzeuge/prognose.ts';
 import { FREIGEBEN, haltKurz, liesHalt, liesNachtlauf, type NachtErgebnis, ohnePfade, type SchlangeHalt } from '../befehle/nachtlauf.ts';
 
@@ -641,6 +641,10 @@ class Treiber {
   prognoseCache: { schluessel: string; wert: Bericht['prognose'] } | null = null;
   /** stage and parked packages of an epic when its children were last read */
   paketeStand = new Map<number, string>();
+  /** merge commits on an epic branch already reported as naming no package (andockCommitUnlesbar) */
+  unlesbareAndockungen = new Set<string>();
+  /** Agent calls of an Ingenieur or Erster Offizier already reported as naming no package (agentZeile) */
+  aufrufeOhnePaket = new Set<string>();
   /** the set of prototypes the bridge holds (names and contents) and the messages reported once */
   holodeckStand: string | null = null;
   holodeckGemeldet = new Set<string>();
@@ -1236,6 +1240,11 @@ class Treiber {
     const gate = this.adapter?.gate_command ? [this.adapter.gate_command] : [];
     const neu = eintraegeAus(zeile, zeit, gate).filter((e) => !(nachlese && e.art === 'unter'));
     if (neu.length) fuegeAn((ep.agenten ??= []), neu);
+    for (const a of aufrufeOhnePaket(zeile)) {
+      if (this.aufrufeOhnePaket.has(a.id)) continue;
+      this.aufrufeOhnePaket.add(a.id);
+      this.ereignis(ep.nr, `Aufruf ohne Paketnummer: „${a.beschreibung}“. Die Brücke ordnet ihn keinem Paket zu (keine Phase, kein Platz); die Beschreibung nennt immer #<nr> (mission/SKILL.md).`);
+    }
   }
 
   /** C4: the board shows the last step of each run; C1: a silence carried by a child process is an event. */
@@ -3363,8 +3372,10 @@ Dein Schritt bald: ${a.mensch_spaeter}` : text);
    * (status/in-arbeit) until the epic PR closes it. One git log per epic read: the local branch
    * epic/<nr>-… (often only in the epic worktree), else origin/epic/<nr>-…, without the commits of
    * other branches (the base); a commit counts by
-   * `Merge … agent/<kind>-…`, `(#<kind>)` or `Merge #<kind>: …` in its subject (kinderAusBetreff),
-   * a spec package the same way by `<spec>-p<k>` (specAusBetreff).
+   * `Merge … agent/<kind>-…`, `(#<kind>)` or `Merge #<kind>: …` in its subject, a merge commit also by
+   * `<word> #<kind>: …` (kinderAusBetreff), a spec package the same way by `<spec>-p<k>` (specAusBetreff).
+   * A merge commit of a package branch with none of these is reported once in the logbook: its
+   * package would stay "läuft" on the bridge.
    */
   imEpicBranch(nr: number): Map<number | string, string> {
     const fertig = new Map<number | string, string>();
@@ -3374,14 +3385,27 @@ Dein Schritt bald: ${a.mensch_spaeter}` : text);
     const ref = alle.find((r) => r.startsWith('refs/heads/')) ?? alle[0];
     if (!ref) return fertig;
     // only the epic's own commits: what the base (any other branch) already has does not count
-    const log = this.w.aufrufer('git', ['-C', this.e.repo, 'log', '--first-parent', '-n', '500', '--format=%cI%x09%s', ref, '--not', '--exclude=epic/*', '--exclude=agent/*', '--branches', '--exclude=*/epic/*', '--exclude=*/agent/*', '--remotes']);
+    const ohneBasis = ['--not', '--exclude=epic/*', '--exclude=agent/*', '--branches', '--exclude=*/epic/*', '--exclude=*/agent/*', '--remotes'];
+    const log = this.w.aufrufer('git', ['-C', this.e.repo, 'log', '--first-parent', '-n', '500', '--format=%cI%x09%H %P%x09%s', ref, ...ohneBasis]);
     if (log.code) return fertig;
     // newest first: the last hit of a child is its first merge
     for (const zeile of log.stdout.split('\n')) {
-      const [zeit, betreff = ''] = zeile.split('\t');
-      for (const k of [...kinderAusBetreff(betreff), ...specAusBetreff(betreff)]) fertig.set(k, new Date(zeit).toISOString());
+      const [zeit, hashes = '', betreff = ''] = zeile.split('\t');
+      const [hash, , seite] = hashes.split(' ');
+      const treffer = [...kinderAusBetreff(betreff, Boolean(seite)), ...specAusBetreff(betreff, Boolean(seite))];
+      for (const k of treffer) fertig.set(k, new Date(zeit).toISOString());
+      if (seite && !treffer.length) this.andockCommitUnlesbar(nr, hash, seite, betreff, ohneBasis);
     }
     return fertig;
+  }
+
+  /** a merge commit on the epic branch that brings commits of its own (not the base) and names no package: once per commit */
+  private andockCommitUnlesbar(nr: number, hash: string, seite: string, betreff: string, ohneBasis: string[]): void {
+    if (this.unlesbareAndockungen.has(hash)) return;
+    this.unlesbareAndockungen.add(hash);
+    const eigen = this.w.aufrufer('git', ['-C', this.e.repo, 'rev-list', '-n', '1', seite, ...ohneBasis]);
+    if (eigen.code || !eigen.stdout.trim()) return;
+    this.ereignis(nr, `Andock-Commit ohne Paketnummer im Missions-Branch: „${betreff}“ (${hash.slice(0, 8)}). Sein Paket bleibt auf der Brücke „läuft“. Richtig angedockt wird mit git merge --no-ff --no-edit agent/<nr>-… (mission/SKILL.md, Phase 5).`);
   }
 
   kinderZahl(nr: number): number | null {

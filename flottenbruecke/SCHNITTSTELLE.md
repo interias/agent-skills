@@ -291,7 +291,11 @@ einer blockierten Mission hat keine Detailansicht: Dort bleibt für die Entschei
 heute „Erledigt heute“.
 
 **Fertig-Erkennung im Missions-Branch:** Ein Betreff gilt für das Missionsziel `<nr>` bei `Merge … agent/<nr>-…`,
-`… (#<nr>)` und `Merge #<nr>: …`; eine Nummer sonst irgendwo im Text („Refs #409“, `#4090`) zählt nicht.
+`… (#<nr>)` und `Merge #<nr>: …`, bei einem Andock-Commit (zwei Eltern) auch `<Wort> #<nr>: …` wie
+`Andocken #572: …`; eine Nummer sonst irgendwo im Text („Refs #409“, `#4090`) zählt nicht. Ein
+Andock-Commit mit eigenen Commits, der kein Paket nennt, steht einmal im Logbuch („Andock-Commit ohne
+Paketnummer“): Sein Paket bliebe sonst still auf „läuft“. Ebenso ein Aufruf eines Ingenieurs oder
+Ersten Offiziers, dessen Beschreibung kein `#<nr>` nennt („Aufruf ohne Paketnummer“).
 
 Der Treiber liest die Missionsziele jeder Mission, auch einer wartenden, höchstens alle 5 min je Mission
 (`gh issue view`) und sofort, wenn sich Stufe oder Geparkte ändern. Bei jedem solchen Lesen schaut
