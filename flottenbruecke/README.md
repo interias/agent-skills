@@ -255,7 +255,7 @@ Drei Ebenen, sortiert danach, was du tun musst:
    **Verbrauch** (Tag Q): Meldet der Treiber ihn, steht unter dem Titel jeder Karte unter *Unterwegs* eine
    Zahlzeile, z. B. `≈3,1 % Woche · K2 · 2,4 Mio Tok · Cache 92 %` (die Laufzeit steht darüber im Kopf):
    geschätzter Anteil am Wochenlimit, Konten, Tokens, Cache-Quote; der Tooltip schlüsselt Eingabe,
-   Cache-Schreiben, Cache-Lesen, Ausgabe und die gewichtete Summe auf. ≈ geschätzt: Wochenanteil des Kontos geteilt durch die gewichteten Tokens aller Missionsläufe auf dem Konto in diesem Wochenfenster, mal die gewichteten Tokens der Mission; andere Arbeit auf dem Konto zählt mit, die Zahl liegt eher zu hoch.
+   Cache-Schreiben, Cache-Lesen, Ausgabe und die gewichtete Summe auf. ≈ geschätzt: Wochenanteil des Kontos geteilt durch die gewichteten Tokens aller Arbeit auf dem Konto in diesem Wochenfenster, mal die gewichteten Tokens der Mission; die Modelle sind dabei nicht unterschiedlich gewichtet.
    Markiert ab dem Doppelten des Mittels vergleichbarer abgeschlossener Missionen (gleiche Paketzahl ± 1, sonst alle) oder bei einer Cache-Quote unter 70 % (ab 500 000 Eingabe-Tokens):
    Dann wird die Zeile gelb und nennt den Grund, nichts hält an. Kein Geldwert. Ein älterer Treiber ohne
    `verbrauch`: keine Zeile. Bilder: [`doku/verbrauch-unterwegs-1440.png`](doku/verbrauch-unterwegs-1440.png),

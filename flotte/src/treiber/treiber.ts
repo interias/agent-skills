@@ -37,7 +37,7 @@ import { type Lage, lageArt, lageVon } from './lage.ts';
 import { type BaldSchritt, einordnen, fehlerAus, kommentarText, konfliktSelbst, kurzzeile, mainRot, type Ursache, ZUSAMMENFASSUNG_SCHEMA, zusammenfassung, zusammenfassungsAuftrag } from './ursache.ts';
 import { fragenUndEntscheidungen, type Klartext, klartextAus, kuerzePfade, maskiere, Verlaufleser } from './verlauf.ts';
 import { liesSitzungen, SITZUNGEN_MS, type BerichtSitzung } from './sitzungen.ts';
-import { anteilWoche, auswerten, Fundstellen, imFenster, logbuchZeile, prBodyMitVerbrauch, prZeile, type Verbrauchsstand, warnungen, WOCHE, wochenRate, Zaehler } from './missionsverbrauch.ts';
+import { anteilWoche, auswerten, Fundstellen, imFenster, Kontoverbrauch, logbuchZeile, prBodyMitVerbrauch, prZeile, type Verbrauchsstand, warnungen, WOCHE, wochenRate, Zaehler } from './missionsverbrauch.ts';
 import { schreibeTafel } from './tafel.ts';
 import { type BerichtEinstellung, EINSTELLUNGEN, type EinstellungName, type Herkunft, istName, lies as liesEinstellung, LERN_OHNE_ISSUE, NAMEN, NUR_NACH_GATE, setze as setzeEinstellung, START_PARAMETER, type Stellung, type Wert, wirksameStellung, type WirksameStellung, zeige } from './einstellungen.ts';
 import { aufruf as meldungsAufruf, empfehlungText, ereignisse as meldungsEreignisse, inhalt as meldungsInhalt } from './meldung.ts';
@@ -656,6 +656,7 @@ class Treiber {
   /** Tag Q: per mission at work the counter of its transcripts and where they lie; the rates of this turn per account */
   verbrauchZaehler = new Map<number, { z: Zaehler; f: Fundstellen }>();
   wochenRaten: Record<string, number | null> = {};
+  kontoVerbrauch = new Map<string, Kontoverbrauch>();
   /** the sessions of the accounts (#41), read in the background at most every SITZUNGEN_MS; the report carries the last reading */
   sitzungen: BerichtSitzung[] = [];
   sitzungenGelesen = 0;
@@ -3181,8 +3182,8 @@ Dein Schritt bald: ${a.mensch_spaeter}` : text);
   }
 
   /**
-   * Tag Q: per account the share of its weekly limit per million weighted tokens of the mission runs on it in the current
-   * weekly window; too little to measure keeps the last measured rate (in the state), none at all: no estimate.
+   * Tag Q: per account the share of its weekly limit per million weighted tokens of all work on it (every transcript of
+   * the account, #259) in the current weekly window; too little to measure keeps the last measured rate (in the state), none at all: no estimate.
    */
   wochenRatenMessen(): void {
     const jetzt = this.w.jetzt();
@@ -3192,7 +3193,9 @@ Dein Schritt bald: ${a.mensch_spaeter}` : text);
       const s = this.bewertung.get(k)?.sieben;
       const reset = s ? Date.parse(s.reset) : Number.NaN;
       if (s && reset > jetzt) {
-        const g = Object.values(this.z.epics).reduce((n, ep) => n + imFenster(ep.verbrauch?.stunden[k], reset - WOCHE, jetzt).gewichtet, 0);
+        let kv = this.kontoVerbrauch.get(k);
+        if (!kv) this.kontoVerbrauch.set(k, (kv = new Kontoverbrauch(k, this.w.jetzt)));
+        const g = kv.gewichtet(reset - WOCHE, jetzt);
         const r = wochenRate(s.verbraucht, g);
         if (r !== null) raten[k] = r;
       }

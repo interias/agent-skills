@@ -2,7 +2,8 @@
 // of the accounts (as tokens.ts reads them: each message id once, <synthetic> left out), read on each turn from where
 // the last reading stopped. The sessions come from the init lines of the run logs (laeufe/<nr>-*.jsonl); admiral calls
 // and triage runs are not part of a mission. The share of an account's weekly limit is an estimate: the account's
-// share over the weighted tokens of all mission runs on it in the current weekly window. The PR and the forge never
+// share over the weighted tokens of all work on it in the current weekly window (#259): every transcript below the
+// account's projects/ folder, whatever project or mission, by hand or by another driver. The PR and the forge never
 // see that share, only tokens (the repositories are public).
 
 import { closeSync, existsSync, openSync, readdirSync, readFileSync, readSync, statSync } from 'node:fs';
@@ -14,7 +15,7 @@ import { paketAus, rolleVon } from './verlauf.ts';
 
 export const STUNDE = 3_600_000;
 export const WOCHE = 7 * 24 * STUNDE;
-/** below this many weighted tokens of mission runs in the window the account's share says too little */
+/** below this many weighted tokens of all work on the account in the window the account's share says too little */
 export const RATE_MIN_GEWICHTET = 1_000_000;
 /** the cache rate marks only from this many input tokens on: the first calls of a run write the cache */
 export const CACHE_MIN_EINGABE = 500_000;
@@ -300,11 +301,62 @@ export class Fundstellen {
   }
 }
 
+// ---- everything on an account
+
+/** how often the account's folder is looked at again: the weekly rate moves slowly */
+export const KONTO_TAKT_MS = 3 * 60_000;
+
+/**
+ * #259: the weighted tokens of every transcript below `<konto>/projects` (sessions and subagents of any project),
+ * read on from where the last reading stopped; a file last written before the window starts is not opened. The folder
+ * is looked at at most every `takt` ms.
+ */
+export class Kontoverbrauch {
+  private z = new Zaehler();
+  private zuletzt = -Infinity;
+
+  constructor(private konto: string, private jetzt: () => number = Date.now, private takt = KONTO_TAKT_MS) {}
+
+  get nachrichten() {
+    return this.z.nachrichten;
+  }
+
+  /** weighted tokens from the hour of `von` until before `bis` */
+  gewichtet(von: number, bis: number): number {
+    if (this.jetzt() - this.zuletzt >= this.takt) {
+      this.zuletzt = this.jetzt();
+      this.lies(join(ausHeim(this.konto), 'projects'), von);
+    }
+    return imFenster(auswerten(this.z.nachrichten.values()).stunden[this.konto], von, bis).gewichtet;
+  }
+
+  private lies(ordner: string, von: number): void {
+    let eintraege;
+    try {
+      eintraege = readdirSync(ordner, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const e of eintraege) {
+      const pfad = join(ordner, e.name);
+      if (e.isDirectory()) this.lies(pfad, von);
+      else if (e.name.endsWith('.jsonl')) {
+        try {
+          if (statSync(pfad).mtimeMs < von) continue;
+        } catch {
+          continue;
+        }
+        this.z.lies({ pfad, konto: this.konto, rolle: '', paket: null });
+      }
+    }
+  }
+}
+
 // ---- the share of the weekly limit, the mark, the texts
 
 const eine = (x: number) => Math.round(x * 10) / 10;
 
-/** percent of the weekly limit per million weighted tokens: the account's share over its mission runs' weighted tokens in the window */
+/** percent of the weekly limit per million weighted tokens: the account's share over the weighted tokens of all work on it in the window */
 export function wochenRate(anteilProzent: number, gewichtetImFenster: number): number | null {
   if (gewichtetImFenster < RATE_MIN_GEWICHTET || anteilProzent < 0.5) return null;
   return anteilProzent / (gewichtetImFenster / 1e6);

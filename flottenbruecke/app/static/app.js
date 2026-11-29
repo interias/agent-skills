@@ -60,7 +60,7 @@ const seitS = (iso) => (datum(iso) ? (jetzt() - datum(iso)) / 1000 : null);
 
 // ---- Tag Q: the usage of a mission (tokens, cache share, estimated share of the week), shared with verlauf.js and the
 // Maschinenraum. The share is always an estimate, so it always carries ≈; no money value anywhere
-const VERBRAUCH_METHODE = '≈ geschätzt: Wochenanteil des Kontos geteilt durch die gewichteten Tokens aller Missionsläufe auf dem Konto in diesem Wochenfenster, mal die gewichteten Tokens der Mission; andere Arbeit auf dem Konto zählt mit, die Zahl liegt eher zu hoch.';
+const VERBRAUCH_METHODE = '≈ geschätzt: Wochenanteil des Kontos geteilt durch die gewichteten Tokens aller Arbeit auf dem Konto in diesem Wochenfenster, mal die gewichteten Tokens der Mission; die Modelle sind dabei nicht unterschiedlich gewichtet.';
 const VERBRAUCH_MARKE = 'Markiert ab dem Doppelten des Mittels vergleichbarer abgeschlossener Missionen (gleiche Paketzahl ± 1, sonst alle) oder bei einer Cache-Quote unter 70 % (ab 500 000 Eingabe-Tokens).';
 const kontoKurz = (k) => String(k ?? '').replace(/^Konto (\d+)$/, 'K$1');
 function tokZahl(n) {

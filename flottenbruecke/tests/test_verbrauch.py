@@ -17,7 +17,7 @@ MR_JS = (STATIC / 'bereiche' / 'maschinenraum.js').read_text(encoding='utf-8')
 README = (Path(__file__).parent.parent / 'README.md').read_text(encoding='utf-8')
 SCHNITTSTELLE = (Path(__file__).parent.parent / 'SCHNITTSTELLE.md').read_text(encoding='utf-8')
 
-METHODE = 'Wochenanteil des Kontos geteilt durch die gewichteten Tokens aller Missionsläufe auf dem Konto in diesem Wochenfenster'
+METHODE = 'Wochenanteil des Kontos geteilt durch die gewichteten Tokens aller Arbeit auf dem Konto in diesem Wochenfenster'
 MARKE = 'Markiert ab dem Doppelten des Mittels vergleichbarer abgeschlossener Missionen'
 
 VERBRAUCH = {
