@@ -470,6 +470,40 @@ describe('Flottenbrücke (#28)', () => {
     }
   }, T);
 
+  it('#257: successors blocked only by the cascade (chain 5 -> 4 -> 3) wait again once #3 is requeued and then run; a mission blocked for its own reason stays', async () => {
+    const bodies: Record<number, string> = {
+      3: '## Betroffene Module\n- a',
+      4: '> **Reihenfolge:** nach #3\n\n## Betroffene Module\n- b',
+      5: '> **Reihenfolge:** nach #4\n\n## Betroffene Module\n- c',
+      6: '## Betroffene Module\n- d',
+    };
+    let eingereiht = false;
+    const b = await attrappe(() => null, {
+      handlung: (x) => {
+        const stufe = (nr: number) => x.epics.find((e) => e.nr === nr)?.stufe;
+        // the person gives #6 up only when the chain is done, so the end of the deployment is reached
+        if (eingereiht) return [3, 4, 5].every((nr) => stufe(nr) === 'fertig') ? { epic: 6, art: 'aufgeben' } : null;
+        if ([3, 4, 5, 6].some((nr) => stufe(nr) !== 'blockiert')) return null;
+        eingereiht = true;
+        return { epic: 3, art: 'einreihen' };
+      },
+    });
+    try {
+      const t = aufbau({ bodies });
+      const abgemeldet = { zeile: { type: 'result', subtype: 'success', is_error: true, result: 'Please run /login' } };
+      const buch = drehbuch([lauf(3, [abgemeldet], 1), lauf(6, [abgemeldet], 1), lauf(3, [{ text: ende(3, 13) }]), lauf(4, [{ text: ende(4, 14) }]), lauf(5, [{ text: ende(5, 15) }])]);
+      const z = await fahre(t.einstellung(buch, [3, 4, 5, 6], { bruecke: b.url, maxDauerMs: 120_000 }), t.welt);
+      expect(z.epics['3'].stufe).toBe('fertig');
+      expect(z.epics['4'].stufe).toBe('fertig');
+      expect(z.epics['5'].stufe).toBe('fertig');
+      expect(z.epics['6'].stufe).toBe('abgebrochen');
+      expect(z.ereignisse.some((e) => e.epic === 5 && /^wieder eingereiht: Vorgänger #4/.test(e.text))).toBe(true);
+      expect(z.ereignisse.some((e) => e.epic === 6 && /wieder eingereiht/.test(e.text))).toBe(false);
+    } finally {
+      await b.zu();
+    }
+  }, T);
+
   it('#135: a blocked mission given up on the bridge: then the deployment ends', async () => {
     const b = await attrappe(() => null, { handlung: (x) => (x.epics[0]?.stufe === 'blockiert' ? { epic: 3, art: 'aufgeben' } : null) });
     try {
