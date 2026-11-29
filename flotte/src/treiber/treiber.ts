@@ -42,7 +42,7 @@ import { schreibeTafel } from './tafel.ts';
 import { type BerichtEinstellung, EINSTELLUNGEN, type EinstellungName, type Herkunft, istName, lies as liesEinstellung, LERN_OHNE_ISSUE, NAMEN, NUR_NACH_GATE, setze as setzeEinstellung, START_PARAMETER, type Stellung, type Wert, wirksameStellung, type WirksameStellung, zeige } from './einstellungen.ts';
 import { aufruf as meldungsAufruf, empfehlungText, ereignisse as meldungsEreignisse, inhalt as meldungsInhalt } from './meldung.ts';
 import { EINGESPIELT, type Eingespielt, einspielen, liesStand, type MainStand, mainStand, mitSperre, HUELLE, NEUSTART, neustarten, type SkillStand, STAND_MS } from './stand.ts';
-import { ableiten, type AgentEintrag, belegt, eintraegeAus, fuegeAn, gateLauf, kinderAusBetreff, specAusBetreff } from '../werkzeuge/detail.ts';
+import { ableiten, type AgentEintrag, aufrufeOhnePaket, belegt, eintraegeAus, fuegeAn, gateLauf, kinderAusBetreff, specAusBetreff } from '../werkzeuge/detail.ts';
 import { getroffen, liesMessungen, type Messung, paketeAusLogs, prognoseBacklog, prognoseEpic, schreibeMessung, type Spanne, stand as prognoseStand } from '../werkzeuge/prognose.ts';
 import { FREIGEBEN, haltKurz, liesHalt, liesNachtlauf, type NachtErgebnis, ohnePfade, type SchlangeHalt } from '../befehle/nachtlauf.ts';
 
@@ -643,6 +643,8 @@ class Treiber {
   paketeStand = new Map<number, string>();
   /** merge commits on an epic branch already reported as naming no package (andockCommitUnlesbar) */
   unlesbareAndockungen = new Set<string>();
+  /** Agent calls of an Ingenieur or Erster Offizier already reported as naming no package (agentZeile) */
+  aufrufeOhnePaket = new Set<string>();
   /** the set of prototypes the bridge holds (names and contents) and the messages reported once */
   holodeckStand: string | null = null;
   holodeckGemeldet = new Set<string>();
@@ -1238,6 +1240,11 @@ class Treiber {
     const gate = this.adapter?.gate_command ? [this.adapter.gate_command] : [];
     const neu = eintraegeAus(zeile, zeit, gate).filter((e) => !(nachlese && e.art === 'unter'));
     if (neu.length) fuegeAn((ep.agenten ??= []), neu);
+    for (const a of aufrufeOhnePaket(zeile)) {
+      if (this.aufrufeOhnePaket.has(a.id)) continue;
+      this.aufrufeOhnePaket.add(a.id);
+      this.ereignis(ep.nr, `Aufruf ohne Paketnummer: „${a.beschreibung}“. Die Brücke ordnet ihn keinem Paket zu (keine Phase, kein Platz); die Beschreibung nennt immer #<nr> (mission/SKILL.md).`);
+    }
   }
 
   /** C4: the board shows the last step of each run; C1: a silence carried by a child process is an event. */

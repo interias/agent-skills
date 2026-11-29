@@ -102,6 +102,24 @@ export function eintraegeAus(roh: string, zeit: number | null = null, gate: stri
   return out;
 }
 
+/**
+ * The calls of an Ingenieur or Erster Offizier whose description names no package (`#588`, `#45-p2`):
+ * eintraegeAus skips them, so their package would show no phase and no place. Id and description.
+ */
+export function aufrufeOhnePaket(roh: string): { id: string; beschreibung: string }[] {
+  let d: any;
+  try {
+    d = JSON.parse(roh);
+  } catch {
+    return [];
+  }
+  if (d?.type !== 'assistant' || d.parent_tool_use_id || !Array.isArray(d.message?.content)) return [];
+  return d.message.content
+    .filter((c: any) => c?.type === 'tool_use' && AGENT.has(c.name))
+    .filter((c: any) => (KLASSE.test(String(c.input?.subagent_type ?? '')) || REVIEWER.test(String(c.input?.subagent_type ?? ''))) && !PAKET.test(String(c.input?.description ?? '')))
+    .map((c: any) => ({ id: String(c.id), beschreibung: String(c.input?.description ?? '') }));
+}
+
 /** the final states of a background agent in its `task_notification`; real logs show `stopped` too (TaskStop) */
 const ENDE = new Set(['completed', 'failed', 'killed', 'stopped']);
 

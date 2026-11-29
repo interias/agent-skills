@@ -212,6 +212,22 @@ describe('Merge-Muster im Epic-Branch (#51)', () => {
     }
   }, T);
 
+  it('a call of an Ingenieur or Erster Offizier without a package number is reported once in the logbook', async () => {
+    const b = await attrappe();
+    try {
+      const t = aufbau({ bodies: { 3: '## Betroffene Module\n- m3\n\n- [ ] #11' }, titel: { 11: 'A' }, labels: { 11: ['status/in-arbeit'] } });
+      const agent = (typ: string, beschreibung: string) => werkzeug('Agent', { subagent_type: typ, description: beschreibung, prompt: 'x' }, 'ok');
+      const buch = drehbuch([lauf(3, [...agent('ingenieur-standard', 'Ingenieur Schema'), ...agent('erster-offizier-standard', 'Reviewer #11 A'), ...agent('Explore', 'Umsehen'), { warte: 300 }, { text: ende(3, 13) }])]);
+      const z = await fahre(t.einstellung(buch, [3], { bruecke: b.url }), t.welt);
+      const ohne = z.ereignisse.filter((x) => /ohne Paketnummer/.test(x.text));
+      expect(ohne).toHaveLength(1);
+      expect(ohne[0]).toMatchObject({ epic: 3 });
+      expect(ohne[0].text).toContain('„Ingenieur Schema“');
+    } finally {
+      await b.zu();
+    }
+  }, T);
+
   it('the driver marks a child merged as "Merge #<nr>: …" as fertig, while "Refs #<nr>" does not', async () => {
     const b = await attrappe();
     try {
