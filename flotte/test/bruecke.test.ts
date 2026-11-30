@@ -2239,8 +2239,8 @@ describe('Frachtraum: die Triage über die Brücke (#116)', () => {
       const z = await fahre(t.einstellung(drehbuch([lauf(3, [{ warte: 1200 }, { text: ende(3, 13) }])]), [3], { bruecke: b.url }), { ...t.welt, aufrufer, triagiere: tr.f });
       expect(texte(z)).toContain('Widerruf einer Mission des Schnittplans über die Brücke abgelehnt: Mission #77 steht nicht im Schnittplan des letzten Triage-Laufs');
       expect(texte(z)).toContain('Widerruf einer Mission des Schnittplans über die Brücke abgelehnt: Kommentar an Mission #100 gescheitert, nichts geändert');
-      // (#145: the run's own mission #3 is closed after its merge)
-      expect(t.p.aufrufe.filter((a) => a[0] === 'gh' && (a[1] === 'api' || ['edit', 'close'].includes(a[2])) && a[3] !== '99' && a[3] !== '3')).toEqual([]);
+      // (#145: the run's own mission #3 is closed after its merge; its edges are only read)
+      expect(t.p.aufrufe.filter((a) => a[0] === 'gh' && ((a[1] === 'api' && a[2] !== 'repos/o/r/issues/3/dependencies/blocked_by') || ['edit', 'close'].includes(a[2])) && a[3] !== '99' && a[3] !== '3')).toEqual([]);
       expect(z.triage!.schnittplan!.missionen[0].widerrufen).toBeNull();
     } finally {
       await b.zu();

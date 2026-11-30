@@ -83,6 +83,8 @@ export interface ForgeZugriff {
   labelAnlegen(name: string, farbe?: string, beschreibung?: string): void;
   labelNamen(): string[];
   kinder(mission: number): Kind[];
+  /** the issues of this repository that block nr by the forge's own dependencies; on Gitea only missions (the others are Missionsziele) */
+  blocker(nr: number): number[];
   /** the mission a Missionsziel hangs on, null when none */
   mission(nr: number): number | null;
   kindLoesen(mission: number, kind: number): void;

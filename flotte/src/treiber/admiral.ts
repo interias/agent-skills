@@ -143,7 +143,7 @@ einflussreich ist eine Entscheidung, die von der Empfehlung des Laufs abweicht o
 
 antwort ist der Buchstabe einer Option oder ein eigener Text, so genau, dass der Lauf nicht nachfragen muss. Liegt die Frage beim Menschen, ist antwort deine Empfehlung an ihn. Dann nennt marke den Grund in ein, zwei Wörtern (etwa „nach außen", „Geld", „Produktivdaten", „Zugang", „Kundentext", „Architektur"), und umkehrbar sagt, ob sich seine Antwort bis zum Andocken des Missions-PRs noch ändern lässt.
 
-Entscheidest du selbst, aber die Mission kommt erst weiter, wenn der Mensch später etwas tut, das nur er kann (etwa eine Datei auf main bringen, die nur bei ihm liegt), nennt mensch_spaeter diesen Schritt in einem Satz von höchstens 90 Zeichen. Sonst fehlt das Feld.`;
+Entscheidest du selbst, aber die Mission kommt erst weiter, wenn der Mensch später etwas tut, das nur er kann (etwa eine Datei auf main bringen, die nur bei ihm liegt), nennt mensch_spaeter diesen Schritt in einem Satz von höchstens 90 Zeichen. Sonst fehlt das Feld: Kann die Mission ohne den Schritt andocken, ist er ein offener Punkt im Pull Request; wartet sie auf ein Ticket, steht er dort.`;
 
 export function admiralAuftrag(block: FrageBlock, kontext: string): string {
   const fragen = block.fragen

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { belege, belegung, bildAus, kollision, liesAdapter, sammle, type EpicBild } from '../src/werkzeuge/belegung.ts';
+import { belege, belegung, bildAus, kollision, liesAdapter, sammle, type EpicBild, blockerAus } from '../src/werkzeuge/belegung.ts';
 import type { Aufrufer } from '../src/aufruf.ts';
 import { githubZugriff } from '../src/forge/github.ts';
 
@@ -174,5 +174,45 @@ describe('sammle', () => {
     const gh: Aufrufer = (_p, args) => ({ code: 0, stdout: JSON.stringify({ body: `## Betroffene Module\n- m${args[2]}` }), stderr: '' });
     const r = belegung(['C:/gibt-es-nicht', 'o/r', '#10', '#20', '--obergrenze', '3'], gh) as { bilder: EpicBild[] };
     expect(r.bilder.map((b) => b.nr)).toEqual([10, 20]);
+  });
+});
+
+describe('preconditions outside the deployment', () => {
+  it('blockerAus: the section, the single lines, nothing in brackets or of another repository', () => {
+    expect(blockerAus('Text #1\n\nBlocked by #567\n- Blocked by: #622, #623\n\n## Blocked by\n- #604 (Nachtrag aus #565)\n- o/infra#45\n\n## Was\n#9')).toEqual([604, 567, 622, 623]);
+  });
+
+  const welt = (body: string, issues: Record<string, { state?: string; labels?: string[]; mission?: number }>, nativ: number[] = []): Aufrufer => (_p, args) => {
+    const ok = (stdout: string) => ({ code: 0, stdout, stderr: '' });
+    if (args[0] === 'api' && args[1].endsWith('/dependencies/blocked_by')) return ok(nativ.join('\n'));
+    if (args[0] === 'api') {
+      const m = issues[/issues\/(\d+)$/.exec(args[1])![1]]?.mission;
+      return ok(m ? `https://api.github.com/repos/o/r/issues/${m}` : 'null');
+    }
+    const i = issues[args[2]];
+    if (args[2] !== '10' && !i) return { code: 1, stdout: '', stderr: 'HTTP 404' };
+    return ok(JSON.stringify({ body: args[2] === '10' ? body : '', state: i?.state ?? 'OPEN', labels: (i?.labels ?? []).map((name) => ({ name })) }));
+  };
+  const bildVon = (a: Aufrufer, nummern = [10]) => sammle(githubZugriff(a, 'o/r'), 'C:/gibt-es-nicht', nummern).bilder[0];
+
+  it('waits for an open mission, another mission\'s Missionsziel and work of the person', () => {
+    const body = '- [ ] #11\n\nBlocked by #20\nBlocked by #21\nBlocked by #22';
+    expect(bildVon(welt(body, { 11: {}, 20: { labels: ['epic'] }, 21: { mission: 50 }, 22: { labels: ['needs-info'] } })).vorbedingungen).toEqual([20, 21, 22]);
+  });
+
+  it('does not wait for a closed one, an own Missionsziel, a plain issue (a Missionsziel by the edge) or one it cannot read', () => {
+    const body = '- [ ] #11\n\nBlocked by #11\nBlocked by #20\nBlocked by #21\nBlocked by #22\nBlocked by #23';
+    expect(bildVon(welt(body, { 11: { labels: ['needs-info'] }, 20: { labels: ['epic'], state: 'CLOSED' }, 21: { mission: 10, labels: ['needs-info'] }, 22: {} })).vorbedingungen).toBeUndefined();
+  });
+
+  it('reads the native edges too: an epic of the deployment is an order edge, another one a precondition', () => {
+    const b = bildVon(welt('', { 20: { labels: ['epic'] }, 30: { labels: ['epic'] } }, [20, 30]), [10, 30]);
+    expect(b).toMatchObject({ nach: [30], vorbedingungen: [20] });
+  });
+
+  it('belege keeps a mission with an open precondition waiting', () => {
+    const r = belege([bild(1, { vorbedingungen: [22] }), bild(2)], adapter, { laufend: [], gemergt: [] });
+    expect(r.neu).toEqual([2]);
+    expect(r.wartend).toEqual([{ nr: 1, wartetAuf: [], vorbedingungen: [22] }]);
   });
 });

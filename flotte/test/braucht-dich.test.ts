@@ -75,23 +75,37 @@ describe('the comments of "Braucht dich"', () => {
 
 describe('Dein Schritt bald', () => {
   it('a decision of the admiral that needs a step of the person later: a step in the state and on the decision\'s comment', async () => {
-    const t = aufbau();
+    const t = aufbau({ pr: () => ({ state: 'OPEN' }) });
     const antwort = { nr: 1, antwort: 'A', beim_menschen: false, mensch_spaeter: '#543 dockt erst an, wenn ADR-0013 auf main liegt.' };
     const buch = drehbuch([lauf(3, [{ text: frage(3, 'tor', [{ betrifft: 'Lauf' }]) }]), admiral(3, [antwort]), lauf(3, [{ text: 'weiter\n\nFLOTTE-ENDE 3 https://github.com/o/r/pull/13\n\n### Was das Epic offen lässt\nkeine' }])]);
-    const z = await fahre(t.einstellung(buch, [3]), t.welt);
+    const z = await fahre(t.einstellung(buch, [3], { maxDauerMs: 8000 }), t.welt);
     expect(z.bald).toEqual([expect.objectContaining({ epic: 3, kurz: '#543 dockt erst an, wenn ADR-0013 auf main liegt.', warum: 'Admiral zu Frage 1: Frage 1 zu #3?' })]);
     expect(t.p.kommentare.some((k) => k.nr === 3 && /^\*\*Entschieden von der Flotte[\s\S]*\nDein Schritt bald: #543 dockt erst an/.test(k.text))).toBe(true);
     expect(z.ereignisse.some((e) => e.epic === 3 && e.text === 'Dein Schritt bald: #543 dockt erst an, wenn ADR-0013 auf main liegt.')).toBe(true);
   }, T);
 
   it('a step longer than the short line: a plain line within 90 characters, the step whole in why (the bridge takes the report)', async () => {
-    const t = aufbau();
+    const t = aufbau({ pr: () => ({ state: 'OPEN' }) });
     const lang = `ADR-0013 ${'sehr '.repeat(40)}sorgfältig auf main bringen`;
     const buch = drehbuch([lauf(3, [{ text: frage(3, 'tor', [{ betrifft: 'Lauf' }]) }]), admiral(3, [{ nr: 1, antwort: 'A', beim_menschen: false, mensch_spaeter: lang }]), lauf(3, [{ text: 'weiter\n\nFLOTTE-ENDE 3 https://github.com/o/r/pull/13\n\n### Was das Epic offen lässt\nkeine' }])]);
-    const z = await fahre(t.einstellung(buch, [3]), t.welt);
+    const z = await fahre(t.einstellung(buch, [3], { maxDauerMs: 8000 }), t.welt);
     expect(z.bald![0].kurz).toBe('Ein Schritt von dir zu #3 steht bald an.');
     expect(z.bald![0].warum.startsWith(lang.slice(0, 200))).toBe(true);
     expect(z.bald![0].warum.length).toBeLessThanOrEqual(300);
+  }, T);
+});
+
+describe('Dein Schritt bald goes once the mission does not wait for it', () => {
+  const antwort = { nr: 1, antwort: 'A', beim_menschen: false, mensch_spaeter: 'Bilder hochladen.' };
+  it.each([
+    ['docked', 'FLOTTE-ENDE 3 https://github.com/o/r/pull/13\n\n### Was das Epic offen lässt\nkeine'],
+    ['parked with its own card', 'FLOTTE-ENDE 3\nMensch: entscheiden — ob es weitergeht\n\n### Was das Epic offen lässt\nalles'],
+  ])('%s', async (_fall, block) => {
+    const t = aufbau();
+    const buch = drehbuch([lauf(3, [{ text: frage(3, 'tor', [{ betrifft: 'Lauf' }]) }]), admiral(3, [antwort]), lauf(3, [{ text: `weiter\n\n${block}` }])]);
+    const z = await fahre(t.einstellung(buch, [3]), t.welt);
+    expect(z.bald).toEqual([]);
+    expect(z.ereignisse.some((e) => e.epic === 3 && e.text === 'Dein Schritt bald entfällt, die Mission wartet nicht mehr darauf: Bilder hochladen.')).toBe(true);
   }, T);
 });
 

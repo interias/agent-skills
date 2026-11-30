@@ -57,5 +57,8 @@ Mensch: <warten-auf | pr-andocken | label-setzen | entscheiden> [#<n> | <owner/r
 
 Der Treiber setzt die Mission dann auf „geparkt, wartet auf dich“ statt „blockiert“; der Satz ist
 auf der Brücke „Dein Schritt“ und führt zum genannten Ticket oder PR, an der Mission steht er als
-Kommentar. Neu eingereiht wird erst, wenn der Schritt getan ist. Ohne die Zeile bleibt es bei
+Kommentar. Wartet sie auf ein Ticket (`warten-auf #<n>`) oder einen PR (`pr-andocken #<n>`) des eigenen
+Repositorys, reiht der Treiber sie von selbst wieder ein, sobald das Ticket geschlossen oder der PR
+angedockt ist (alle 15 Minuten geprüft); steht zum offenen Ticket eine Kante (`references/belegung.md`),
+wartet sie ohne Karte. Sonst wird neu eingereiht, wenn der Schritt getan ist. Ohne die Zeile bleibt es bei
 „blockiert, Ursache anderes“.

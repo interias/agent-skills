@@ -457,6 +457,60 @@ describe('Drehbücher (#14)', () => {
       expect(an3.some((k) => /blockiert/.test(k))).toBe(false);
     }, T);
 
+    describe('a ticket outside the deployment', () => {
+      const wartend = { bodies: { 3: '## Betroffene Module\n- a\n\nBlocked by #622' } as Record<number, string>, adapter: 'merge: mensch\nskip_labels: [ready-for-human]' };
+      const offen = { 622: ['ready-for-human'] };
+
+      it('open: the mission does not start, the driver ends without a card; closed while it runs: it starts by itself', async () => {
+        const t = aufbau({ ...wartend, labels: offen });
+        const z = await fahre(t.einstellung(drehbuch([]), [3], { maxDauerMs: 20_000 }), t.welt);
+        expect(z.epics['3']).toMatchObject({ stufe: 'wartend', notiz: 'wartet auf #622' });
+
+        const zu: number[] = [];
+        const t2 = aufbau({ ...wartend, labels: offen, zu });
+        setTimeout(() => zu.push(622), 1500);
+        const buch = drehbuch([lauf(3, [{ text: ende(3, 13) }])]);
+        const z2 = await fahre(t2.einstellung(buch, [3], { dauerhaft: true, sammelnMs: 200, maxDauerMs: 10_000 }), t2.welt);
+        expect(z2.epics['3'].stufe).toBe('fertig');
+      }, T);
+
+      it('parked for it (warten-auf) with an edge: waiting, not blocked, no comment asking the person', async () => {
+        const bodies: Record<number, string> = { ...wartend.bodies };
+        let gelesen = 0;
+        Object.defineProperty(bodies, 3, { get: () => (gelesen++ > 1 ? wartend.bodies[3] : '## Betroffene Module\n- a') });
+        const t = aufbau({ ...wartend, bodies, labels: offen });
+        const z = await fahre(t.einstellung(drehbuch([lauf(3, [{ text: 'x\n\nFLOTTE-ENDE 3\nMensch: warten-auf #622 — Inhalt überführen\n\n### Was das Epic offen lässt\nalles' }])]), [3], { maxDauerMs: 20_000 }), t.welt);
+        expect(z.epics['3']).toMatchObject({ stufe: 'wartend', notiz: 'wartet auf #622', sitzung: null });
+        expect(t.p.kommentare.some((k) => k.nr === 3 && /geparkt, wartet auf den Menschen/.test(k.text))).toBe(false);
+      }, T);
+
+      it('#256: parked without an edge, the ticket closed later: back in line by itself with a new start', async () => {
+        const zu: number[] = [];
+        const t = aufbau({ zu });
+        const push = t.p.kommentare.push.bind(t.p.kommentare);
+        t.p.kommentare.push = (...k) => {
+          if (k.some((x) => x.nr === 3 && /geparkt, wartet auf den Menschen/.test(x.text))) zu.push(45);
+          return push(...k);
+        };
+        const buch = drehbuch([lauf(3, [{ text: 'x\n\nFLOTTE-ENDE 3\nMensch: warten-auf #45 — Ticket #45\n\n### Was das Epic offen lässt\nalles' }]), lauf(3, [{ text: ende(3, 13) }])]);
+        const z = await fahre(t.einstellung(buch, [3], { dauerhaft: true, sammelnMs: 200, maxDauerMs: 12_000 }), t.welt);
+        expect(z.epics['3']).toMatchObject({ stufe: 'fertig', mensch: null, haltUrsache: null });
+        expect(z.ereignisse.some((e) => e.epic === 3 && /wieder eingereiht: #45 ist geschlossen/.test(e.text))).toBe(true);
+        const starts = fuer(buch.gesehen(), 3);
+        expect(starts).toHaveLength(2);
+        expect(starts[1].args).not.toContain('--resume');
+      }, T);
+
+      it('a requeue on an open ticket and another step of the person stay apart: entscheiden still parks with a card', async () => {
+        const bodies: Record<number, string> = {};
+        let gelesen = 0;
+        Object.defineProperty(bodies, 3, { enumerable: true, get: () => (gelesen++ > 1 ? wartend.bodies[3] : '## Betroffene Module\n- a') });
+        const t = aufbau({ ...wartend, bodies, labels: offen });
+        const z = await fahre(t.einstellung(drehbuch([lauf(3, [{ text: 'x\n\nFLOTTE-ENDE 3\nMensch: entscheiden — ob die Schnittstelle bleibt\n\n### Was das Epic offen lässt\nalles' }])]), [3], { maxDauerMs: 20_000 }), t.welt);
+        expect(z.epics['3']).toMatchObject({ stufe: 'blockiert', haltUrsache: 'Mensch' });
+      }, T);
+    });
+
     it('before a resume (an answer of the admiral): waiting, no resumed turn; after the merge of #4 a new start', async () => {
       const t = aufbau({ bodies: spaeteKante(), signale: { 'wartet-3': /^#3 vor dem Fortsetzen, Vorgänger #4 noch nicht angedockt, wartet/ } });
       const buch = drehbuch([

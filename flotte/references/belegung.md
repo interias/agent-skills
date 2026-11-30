@@ -8,7 +8,12 @@ steht. Je Mission: Missionsziele, berührte Module (`modules_section`), Reihenfo
 `exclusive_paths` und `always_collide`, die es berührt, geplante Migrationen.
 
 Zwischen zwei Missionen gilt eine **Reihenfolge-Kante** (`mission/SKILL.md`, Phase 1) hart: die spätere
-startet erst, wenn der Pull Request der früheren **angedockt** ist. Für alle übrigen Paare bestimmt
+startet erst, wenn der Pull Request der früheren **angedockt** ist. Kanten liest der Treiber aus der
+Zeile `> **Reihenfolge:**`, dem Abschnitt `## Blocked by`, einzelnen Zeilen `Blocked by #<n>` und (mit
+`dependency_source: api`) aus der Forge. Zeigt eine Kante der letzten drei auf ein offenes Issue
+**außerhalb des Einsatzes**, wartet die Mission, bis es geschlossen ist, wenn es eine Mission, das
+Missionsziel einer anderen Mission oder ein Issue mit einem der `skip_labels` ist. Der Treiber liest
+das alle 15 Minuten neu und startet sie dann von selbst. Für alle übrigen Paare bestimmt
 der Treiber die **Kollisionsstufe** aus den berührten Modulen und Dateien:
 
 | Stufe | Merkmal des Paares | gleichzeitig höchstens |

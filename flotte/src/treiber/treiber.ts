@@ -649,6 +649,8 @@ class Treiber {
   haltGemeldet = false;
   /** #133: the order edges were read from the forge in this tick already */
   kantenFrisch = false;
+  /** when the parked missions and those waiting for an issue outside the deployment were last read */
+  geparktGeprueft = -Infinity;
   /** #150: running epics without a picture, reported once */
   ohneBildGemeldet = new Set<number>();
   /** #135: the missions the driver last said it stays for; empty when none */
@@ -800,6 +802,7 @@ class Treiber {
     for (;;) {
       this.kantenFrisch = false;
       this.nachsammeln(false);
+      this.geparktePruefen();
       await this.brueckeHolen();
       // after the actions of the bridge: an update asked for there halts in this turn already (#154)
       const halt = this.anhaltenGewuenscht();
@@ -1464,7 +1467,7 @@ class Treiber {
       }
     }
     for (const w of plan.wartend) {
-      const notiz = `wartet auf das Andocken von ${w.wartetAuf.map((n) => `#${n}`).join(', ')}`;
+      const notiz = wartetText(w.wartetAuf, w.vorbedingungen);
       if (this.epic(w.nr).notiz !== notiz) this.epic(w.nr).notiz = notiz;
     }
     // #144: why a startable one is left out (a collision or no free place) stands on the board and the bridge
@@ -2116,16 +2119,17 @@ Dein Schritt bald: ${a.mensch_spaeter}` : text);
     // einreihen: the counters start over; with a session the run continues where it stopped,
     // unless an order edge added meanwhile names a predecessor not merged yet (#133)
     const grund = ep.haltGrund?.split('\n')[0] ?? ep.notiz;
-    Object.assign(ep, { neustarts: 0, fortsetzungen: 0, nachfragen: 0, leerlaeufe: 0, sperren: [], mergeVersuche: 0, gateWiederholungen: 0, basisKonflikte: 0, gateAussenWiederholt: false, konfliktGemeldet: false, prBereitGemeldet: false, haltGrund: null, haltUrsache: null, haltZeit: null, kaskade: false, mensch: null, ursache: null, aufgegebenAm: null, notiz: 'neu eingereiht vom Menschen' });
+    this.zurueckgesetzt(ep, 'neu eingereiht vom Menschen');
     // #135: a mission of an earlier deployment joins this one, so occupancy, order edges and the end count it
     if (!this.e.epics.includes(ep.nr)) {
       this.e.epics = [...this.e.epics, ep.nr];
       this.kantenFrisch = false;
     }
     const vor = this.offeneVorgaenger(ep.nr);
-    if (vor.length) {
+    const bedingt = this.offeneVorbedingungen(ep.nr);
+    if (vor.length || bedingt.length) {
       amIssue(`**Mission neu eingereiht vom Menschen (${HERKUNFT_BRUECKE})**\nGrund der Blockade war: ${grund}`);
-      return this.wartenAuf(ep, vor, 'neu eingereiht vom Menschen (über die Brücke)');
+      return this.wartenAuf(ep, vor, 'neu eingereiht vom Menschen (über die Brücke)', bedingt);
     }
     if (ep.sitzung && ep.konto) {
       ep.stufe = 'laeuft';
@@ -2159,12 +2163,68 @@ Dein Schritt bald: ${a.mensch_spaeter}` : text);
     return (this.bilder.find((b) => b.nr === nr)?.nach ?? []).filter((n) => !['gemergt', 'fertig'].includes(this.epic(n)?.stufe ?? ''));
   }
 
+  /** Open issues outside the deployment the mission waits for (belegung.ts); the same read as the order edges. */
+  offeneVorbedingungen(nr: number): number[] {
+    this.offeneVorgaenger(nr);
+    return this.bilder.find((b) => b.nr === nr)?.vorbedingungen ?? [];
+  }
+
+  /** the counters and the halt of a mission start over */
+  zurueckgesetzt(ep: FlottenEpic, notiz: string): void {
+    Object.assign(ep, { neustarts: 0, fortsetzungen: 0, nachfragen: 0, leerlaeufe: 0, sperren: [], mergeVersuche: 0, gateWiederholungen: 0, basisKonflikte: 0, gateAussenWiederholt: false, konfliktGemeldet: false, prBereitGemeldet: false, haltGrund: null, haltUrsache: null, haltZeit: null, kaskade: false, mensch: null, ursache: null, aufgegebenAm: null, notiz });
+  }
+
+  /**
+   * Every sammelnMs: a mission that waits for an issue outside the deployment is read anew, and a parked one whose
+   * ticket is closed or whose PR is docked goes back to waiting by itself; with an edge to the open ticket it waits
+   * without a card.
+   */
+  geparktePruefen(): void {
+    if (this.w.jetzt() - this.geparktGeprueft < this.e.sammelnMs) return;
+    this.geparktGeprueft = this.w.jetzt();
+    const geparkt = this.imEinsatz().filter((ep) => ep.stufe === 'blockiert' && ep.haltUrsache === 'Mensch' && ep.mensch && !ep.aufgegebenAm && !this.laufend.has(ep.nr));
+    if (!geparkt.length && !this.bilder.some((b) => b.vorbedingungen?.length && this.epic(b.nr)?.stufe === 'wartend')) return;
+    this.kantenFrisch = false;
+    this.offeneVorgaenger(0);
+    for (const ep of geparkt) {
+      const m = /^(.+)?#(\d+)$/.exec(ep.mensch!.ref ?? '');
+      if (!m || (m[1] && m[1] !== this.forge.repo)) continue;
+      const n = Number(m[2]);
+      const art = ep.mensch!.art;
+      const vor = this.offeneVorgaenger(ep.nr);
+      const bedingt = this.offeneVorbedingungen(ep.nr);
+      let anlass = `geparkt bis #${n} geschlossen ist`;
+      if (art !== 'warten-auf' || ![...vor, ...bedingt].includes(n)) {
+        try {
+          const erledigt = art === 'warten-auf' ? this.forge.issue(n, ['state']).zustand === 'CLOSED' : art === 'pr-andocken' && this.forge.pr(n, ['state']).zustand === 'MERGED';
+          if (!erledigt) continue;
+        } catch (err) {
+          this.ereignis(ep.nr, `Vorbedingung #${n} nicht gelesen: ${String(err).slice(0, 200)}`);
+          continue;
+        }
+        anlass = `wieder eingereiht: #${n} ist ${art === 'pr-andocken' ? 'angedockt' : 'geschlossen'}`;
+        kommentar(this.forge, ep.nr, `**Flotte (${this.e.admiralName})** — Mission ${anlass}.`);
+      }
+      this.zurueckgesetzt(ep, '');
+      this.wartenAuf(ep, vor, anlass, bedingt);
+    }
+  }
+
+  /** "Dein Schritt bald" of a mission that no longer waits for it: docked, parked with its own card, or waiting */
+  baldWeg(nr: number): void {
+    const weg = (this.z.bald ?? []).filter((b) => b.epic === nr);
+    if (!weg.length) return;
+    this.z.bald = this.z.bald!.filter((b) => b.epic !== nr);
+    for (const b of weg) this.ereignis(nr, `Dein Schritt bald entfällt, die Mission wartet nicht mehr darauf: ${b.kurz}`);
+  }
+
   /**
    * A run ended without a PR and named the person's step: parked for her, not blocked with cause other. The bridge
    * shows her step and the ticket it waits for, the mission gets it as a comment; she requeues once it is done.
    */
   parken(ep: FlottenEpic, m: MenschSchritt): void {
     this.loslassen(ep.nr);
+    this.baldWeg(ep.nr);
     const worauf = `wartet auf ${m.ref ?? 'dich'}`;
     Object.assign(ep, { stufe: 'blockiert', notiz: `geparkt, ${worauf}`, haltUrsache: 'Mensch', haltGrund: `FLOTTE-ENDE ohne Pull Request, geparkt: ${m.text}`, haltZeit: new Date(this.w.jetzt()).toISOString(), aufgegebenAm: null, mensch: m });
     this.ereignis(ep.nr, `geparkt, ${worauf}: ${m.text}`);
@@ -2172,11 +2232,12 @@ Dein Schritt bald: ${a.mensch_spaeter}` : text);
   }
 
   /** #133: back to waiting for its predecessors; the session is dropped, so the later start is a new one, no --resume */
-  wartenAuf(ep: FlottenEpic, vor: number[], anlass: string): void {
+  wartenAuf(ep: FlottenEpic, vor: number[], anlass: string, bedingt: number[] = []): void {
     this.loslassen(ep.nr);
-    const liste = vor.map((n) => `#${n}`).join(', ');
-    Object.assign(ep, { stufe: 'wartend', konto: null, auftrag: null, sitzung: null, notiz: `wartet auf das Andocken von ${liste}` });
-    this.ereignis(ep.nr, `${anlass}, Vorgänger ${liste} noch nicht angedockt, wartet; die Sitzung ist verworfen`);
+    this.baldWeg(ep.nr);
+    Object.assign(ep, { stufe: 'wartend', konto: null, auftrag: null, sitzung: null, notiz: vor.length || bedingt.length ? wartetText(vor, bedingt) : '' });
+    const offen = [...(vor.length ? [`Vorgänger ${nummernText(vor)} noch nicht angedockt`] : []), ...(bedingt.length ? [`Vorbedingung ${nummernText(bedingt)} noch offen`] : [])];
+    this.ereignis(ep.nr, `${[anlass, ...offen].join(', ')}, ${offen.length ? 'wartet' : 'wartet auf einen Platz'}; die Sitzung ist verworfen`);
   }
 
   // ---- steering epics (#61)
@@ -3815,7 +3876,11 @@ Dein Schritt bald: ${a.mensch_spaeter}` : text);
       // #133: a run that found an order edge added after its start ends without a PR. The edge read
       // anew decides, not the wording of the block: a predecessor not merged yet means waiting.
       const vor = this.offeneVorgaenger(nr);
-      if (vor.length) return this.wartenAuf(ep, vor, 'FLOTTE-ENDE ohne Pull Request');
+      // a ticket outside the deployment only when the run waits for it, not for another step of the person
+      const offen = this.offeneVorbedingungen(nr);
+      const ref = block.mensch?.ref?.replace(`${this.forge.repo}#`, '#');
+      const bedingt = !block.mensch || (block.mensch.art === 'warten-auf' && offen.some((n) => ref === `#${n}`)) ? offen : [];
+      if (vor.length || bedingt.length) return this.wartenAuf(ep, vor, 'FLOTTE-ENDE ohne Pull Request', bedingt);
       if (block.mensch) return this.parken(ep, block.mensch);
     }
     const offen = block.offen.trim();
@@ -4652,6 +4717,7 @@ Dein Schritt bald: ${a.mensch_spaeter}` : text);
   async nachMerge(ep: FlottenEpic): Promise<void> {
     ep.stufe = 'gemergt';
     ep.ursache = null;
+    this.baldWeg(ep.nr);
     // #229: a person docked without answering the driver's question about it
     this.andockFragenSchliessen(ep.nr, 'von Hand angedockt');
     for (const befehl of this.adapter.nach_merge) {
@@ -4778,7 +4844,12 @@ Dein Schritt bald: ${a.mensch_spaeter}` : text);
   istZuEnde(): boolean {
     const eps = this.imEinsatz();
     if (eps.some((ep) => ep.auftrag || BELEGT.has(ep.stufe) || ep.stufe === 'pr' || ep.stufe === 'gemergt')) return false;
-    return eps.every((ep) => ENDE.has(ep.stufe));
+    // what waits for an issue outside the deployment, and what comes after it, keeps no driver alive
+    const haengt = (nr: number, gesehen: number[] = []): boolean => {
+      const b = this.bilder.find((x) => x.nr === nr);
+      return this.epic(nr)?.stufe === 'wartend' && !gesehen.includes(nr) && Boolean(b?.vorbedingungen?.length || b?.nach.some((n) => haengt(n, [...gesehen, nr])));
+    };
+    return eps.every((ep) => ENDE.has(ep.stufe) || haengt(ep.nr));
   }
 
   /**
@@ -4805,6 +4876,11 @@ Dein Schritt bald: ${a.mensch_spaeter}` : text);
     await this.brueckeMelden();
   }
 }
+
+const nummernText = (n: number[]) => n.map((x) => `#${x}`).join(', ');
+
+/** why a mission waits: for the docking of its predecessors, for issues outside the deployment */
+const wartetText = (vor: number[], bedingt: number[]) => `wartet auf ${[...(vor.length ? [`das Andocken von ${nummernText(vor)}`] : []), ...(bedingt.length ? [nummernText(bedingt)] : [])].join(' und auf ')}`;
 
 function wert(argv: string[], name: string): string | undefined {
   const i = argv.indexOf(name);

@@ -73,7 +73,8 @@ function menschAus(zeile: string | undefined): MenschSchritt | null {
 
 function felder(zeile: string): Map<string, string> {
   const out = new Map<string, string>();
-  const teile = zeile.split(/\s+[—–]\s+/);
+  // only a dash before a field name ends a field: a dash inside a text is part of it
+  const teile = zeile.split(/\s+[—–]\s+(?=(?:Betrifft|Lage|Optionen|Auswahl|Empfehlung|Grund|Regel\/Quelle|Quelle|Kurz):)/);
   out.set('Frage', teile[0].replace(/^\s*\d+[.)]\s*/, '').trim().replace(/^\*\*(.+)\*\*$/, '$1'));
   for (const t of teile.slice(1)) {
     const m = /^([A-Za-zÄÖÜäöüß/]+):\s*(.*)$/s.exec(t.trim());

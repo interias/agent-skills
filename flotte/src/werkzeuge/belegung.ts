@@ -23,6 +23,8 @@ export interface EpicBild {
   migration: boolean;
   /** epics that must be merged before this one starts */
   nach: number[];
+  /** open issues outside this deployment that must be closed before this one starts (see vorbedingungen()) */
+  vorbedingungen?: number[];
   /** prio_label on the epic or one of its children: goes into the next occupancy first */
   prio?: boolean;
   /** child tickets of the epic (its checklist and Kinder: list), for the package bar of the bridge */
@@ -38,6 +40,10 @@ export interface Adapter {
   epic_label: string;
   /** release label: without --epics the driver takes the open epics that carry it, or one of whose children does */
   ready_label: string;
+  /** labels of issues no run works on */
+  skip_labels: string[];
+  /** where edges stand: api, header, body */
+  dependency_source: string[];
   /** priority label (default prio/hoch): a startable epic with it goes into the next occupancy first */
   prio_label: string;
   /** finished epics measured by the driver before the bridge shows a forecast */
@@ -88,6 +94,8 @@ export function liesAdapter(text: string): Adapter {
     modules_section: werte.get('modules_section')?.[0] ?? '## Betroffene Module',
     epic_label: werte.get('epic_label')?.[0] ?? 'epic',
     ready_label: werte.get('ready_label')?.[0] ?? 'ready-for-agent',
+    skip_labels: werte.get('skip_labels') ?? ['needs-triage', 'needs-info', 'wontfix'],
+    dependency_source: werte.get('dependency_source') ?? ['api'],
     prio_label: werte.get('prio_label')?.[0] ?? 'prio/hoch',
     prognose_ab: Math.max(1, Number(werte.get('prognose_ab')?.[0]) || 5),
     prototype_dir: werte.get('prototype_dir')?.[0] ?? 'prototypen/',
@@ -149,6 +157,12 @@ export function abschnitt(body: string, kopf: string): string {
   return out.join('\n');
 }
 
+/** The numbers of an issue's `## Blocked by` section and its `Blocked by #n` lines, without what stands in brackets behind them. */
+export function blockerAus(body: string): number[] {
+  const zeilen = [...abschnitt(body, '## Blocked by').split(/\r?\n/), ...[...body.matchAll(/^\s*(?:[-*]\s+)?Blocked by:?\s+(#\d+.*)$/gim)].map((m) => m[1])];
+  return [...new Set(zeilen.flatMap((z) => [...z.replace(/\([^)]*\)/g, '').matchAll(/(?<![\w/])#(\d+)/g)].map((m) => Number(m[1]))))];
+}
+
 const PFAD = /`([^`\s]+\/[^`\s]*|[^`\s]+\.[a-z0-9]{1,6})`/gi;
 
 /** What an epic touches, from its body and the bodies of its children. */
@@ -174,6 +188,7 @@ export function bildAus(nr: number, bodies: string[], adapter: Adapter, epicNumm
       const ohneKinder = kopf.replace(/Kinder:\s*(#\d+[\s,]*)+/g, '');
       for (const m of ohneKinder.matchAll(/#(\d+)/g)) nach.add(Number(m[1]));
       for (const m of abschnitt(body, '## Blocked by').matchAll(/#(\d+)/g)) nach.add(Number(m[1]));
+      for (const n of blockerAus(body)) nach.add(n);
     }
   });
   for (const d of dateien) if (/(^|\/)migrations?\//i.test(d)) migration = true;
@@ -203,7 +218,7 @@ export function kollision(a: EpicBild, b: EpicBild, adapter: Adapter): Paar {
 export interface Plan {
   paare: Paar[];
   startbereit: number[];
-  wartend: { nr: number; wartetAuf: number[] }[];
+  wartend: { nr: number; wartetAuf: number[]; vorbedingungen: number[] }[];
   belegung: number[];
   neu: number[];
   /** startable epics with the priority label: started now, or why they wait */
@@ -233,7 +248,7 @@ export function belege(bilder: EpicBild[], adapter: Adapter, opts: { laufend: nu
   const paar = (a: number, b: number) => paare.find((p) => (p.a === a && p.b === b) || (p.a === b && p.b === a))!;
   const stufe = (a: number, b: number) => paar(a, b).stufe;
   const offen = bilder.filter((b) => !opts.gemergt.includes(b.nr));
-  const wartend = offen.filter((b) => !opts.laufend.includes(b.nr) && b.nach.some((n) => !opts.gemergt.includes(n))).map((b) => ({ nr: b.nr, wartetAuf: b.nach.filter((n) => !opts.gemergt.includes(n)) }));
+  const wartend = offen.filter((b) => !opts.laufend.includes(b.nr) && (b.nach.some((n) => !opts.gemergt.includes(n)) || b.vorbedingungen?.length)).map((b) => ({ nr: b.nr, wartetAuf: b.nach.filter((n) => !opts.gemergt.includes(n)), vorbedingungen: b.vorbedingungen ?? [] }));
   const startbereit = offen.filter((b) => !opts.laufend.includes(b.nr) && !wartend.some((w) => w.nr === b.nr)).map((b) => b.nr);
   const entsperrt = (nr: number) => bilder.filter((b) => b.nach.includes(nr)).length;
   const passt = (menge: number[]) => {
@@ -324,6 +339,28 @@ export function freigegebene(z: ForgeZugriff, adapter: Adapter): { epics: number
   return { epics: epics.sort((a, b) => a - b), ohneEpic: [...bereit].filter((n) => !erfasst.has(n)).sort((a, b) => a - b) };
 }
 
+/**
+ * The open issues outside the deployment a mission must wait for, among those its edges name: another mission, a
+ * Missionsziel of another mission, or an issue no run works on (skip_labels, such as work of the person). An own
+ * Missionsziel is none, and neither is any other issue: an edge to one means a Missionsziel (mission/SKILL.md, Phase 1).
+ */
+function vorbedingungen(z: ForgeZugriff, adapter: Adapter, nr: number, kanten: number[]): number[] {
+  const lies = <T>(f: () => T): T | null => {
+    try {
+      return f();
+    } catch {
+      return null;
+    }
+  };
+  return kanten.filter((n) => {
+    const i = lies(() => z.issue(n, ['state', 'labels']));
+    if (i?.zustand !== 'OPEN') return false;
+    if (i.labels.includes(adapter.epic_label)) return true;
+    const mission = lies(() => z.mission(n));
+    return mission === nr ? false : mission !== null || i.labels.some((l) => adapter.skip_labels.includes(l));
+  });
+}
+
 export function sammle(z: ForgeZugriff, repo: string, nummern: number[]): { bilder: EpicBild[]; adapter: Adapter } {
   const adapter = adapterAus(repo);
   // the priority label on the epic or on one of its children
@@ -347,6 +384,16 @@ export function sammle(z: ForgeZugriff, repo: string, nummern: number[]): { bild
     });
     const bild = bildAus(nr, [body, ...kinderBodies], adapter, nummern, prio);
     const kinder = kinderAus(body);
+    const kanten = new Set(blockerAus(body));
+    if (adapter.dependency_source.includes('api')) {
+      try {
+        for (const n of z.blocker(nr)) kanten.add(n);
+      } catch { /* the edges of the body still count */ }
+    }
+    const fremd = [...kanten].filter((n) => n !== nr && !kinder.includes(n));
+    bild.nach = [...new Set([...bild.nach, ...fremd.filter((n) => nummern.includes(n))])].sort((a, b) => a - b);
+    const vor = vorbedingungen(z, adapter, nr, fremd.filter((n) => !nummern.includes(n)));
+    if (vor.length) bild.vorbedingungen = vor.sort((a, b) => a - b);
     if (kinder.length) bild.kinder = kinder;
     const vorschlag = mergeVorschlag(texte);
     if (vorschlag) bild.mergeVorschlag = vorschlag;
