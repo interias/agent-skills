@@ -79,7 +79,9 @@ describe('Andocken: Stellung, Vorschlag, Schalter (#112)', () => {
     const { bilder } = sammle(githubZugriff(gh, 'o/r'), '/nirgends', [3, 4]);
     expect(bilder.find((b) => b.nr === 3)!.mergeVorschlag).toBe('Kundentext: „Kunde“ in #12');
     expect(bilder.find((b) => b.nr === 4)!.mergeVorschlag).toBeUndefined();
-    // no extra service: the same gh issue view as before, with the title
-    expect(gesehen.every((a) => a[0] === 'issue' && a[1] === 'view' && a.at(-1) === 'body,labels,title')).toBe(true);
+    // no extra service: the same gh issue view as before, with the title, and the edges of the two missions
+    const kanten = gesehen.filter((a) => a[0] === 'api').map((a) => a[1]);
+    expect(kanten).toEqual([3, 4].map((n) => `repos/o/r/issues/${n}/dependencies/blocked_by`));
+    expect(gesehen.filter((a) => a[0] !== 'api').every((a) => a[0] === 'issue' && a[1] === 'view' && a.at(-1) === 'body,labels,title')).toBe(true);
   });
 });
