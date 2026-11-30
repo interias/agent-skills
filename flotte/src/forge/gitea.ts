@@ -153,6 +153,7 @@ export function giteaZugriff(a: Aufrufer, api: string, kopf: () => string, epicL
       alle(`/issues/${mission}/dependencies`)
         .filter((i) => !namen(i.labels).includes(epicLabel))
         .map((i) => ({ nummer: Number(i.number), zustand: zustandAus(i.state), labels: namen(i.labels) })),
+    blocker: (nr) => alle(`/issues/${nr}/dependencies`).filter((i) => namen(i.labels).includes(epicLabel)).map((i) => Number(i.number)),
     mission(nr) {
       // the issues nr blocks; the mission among them carries the epic label
       const m = alle(`/issues/${nr}/blocks`).find((i) => namen(i.labels).includes(epicLabel));

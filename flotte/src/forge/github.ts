@@ -91,6 +91,7 @@ export function githubZugriff(a: Aufrufer, repo: string): ForgeZugriff {
         const j = JSON.parse(z);
         return { nummer: Number(j.number), zustand: String(j.state).toUpperCase() === 'CLOSED' ? 'CLOSED' : 'OPEN', labels: (j.labels ?? []).map(String) };
       }),
+    blocker: (nr) => zeilen(['api', `repos/${repo}/issues/${nr}/dependencies/blocked_by`, '--paginate', '--jq', `.[] | select(.repository_url | endswith("/${repo}")) | .number`]).map(Number).filter((n) => n > 0),
     mission(nr) {
       const m = /\/issues\/(\d+)\s*$/.exec(gh(['api', `repos/${repo}/issues/${nr}`, '--jq', '.parent_issue_url']).trim());
       return m ? Number(m[1]) : null;

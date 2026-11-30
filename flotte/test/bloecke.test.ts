@@ -145,3 +145,28 @@ describe('leseBlock', () => {
     expect(b.fragen[1]).toMatchObject({ frage: 'Port 5433 oder 5434?', lage: 'beide frei', optionen: [{ buchstabe: 'A', text: '5433' }, { buchstabe: 'B', text: '5434' }], empfehlung: 'B' });
   });
 });
+
+describe('a dash inside a field', () => {
+  it('a list in Lage with dashes reaches the admiral whole, the fields behind it stay apart', () => {
+    const b = leseBlock([
+      'FLOTTE-FRAGE 7 nacharbeit',
+      '1. Bestätigst du die Liste — alle Punkte? — Betrifft: Lauf — Lage: Offen sind:',
+      '✔ (1) Bilder hochladen — offen beim Menschen.',
+      '✔ (2) Test – fehlt noch: zwanzig Zeilen',
+      '— Optionen: A) so — wie gelistet B) anders — Empfehlung: A — Grund: klein — und klar — Regel/Quelle: Phase 2 — Kurz: Liste bestätigen',
+    ].join('\n'));
+    expect(b).toMatchObject({
+      art: 'frage',
+      fragen: [{
+        frage: 'Bestätigst du die Liste — alle Punkte?',
+        betrifft: 'Lauf',
+        lage: 'Offen sind: ✔ (1) Bilder hochladen — offen beim Menschen. ✔ (2) Test – fehlt noch: zwanzig Zeilen',
+        optionen: [{ buchstabe: 'A', text: 'so — wie gelistet' }, { buchstabe: 'B', text: 'anders' }],
+        empfehlung: 'A',
+        grund: 'klein — und klar',
+        quelle: 'Phase 2',
+        kurz: 'Liste bestätigen',
+      }],
+    });
+  });
+});
