@@ -27,7 +27,11 @@
     they have no working_dir or one container's working_dir lies under worktree_root (a name match
     with every working_dir outside worktree_root is left alone and reported: a parallel project
     may share the name; `docker compose -p <name> down --rmi local`, which also removes the images
-    the project built itself and keeps pulled ones; docker from PATH, otherwise docker in a
+    the project built itself and keeps pulled ones; then, for <repo>-<Package> also without any
+    container left (a test run with `docker compose run --rm` leaves none), the images and the
+    volumes named <repo>-<Package>_* that carry the label com.docker.compose.project=<repo>-<Package>
+    are removed without force; one still in use, or a folder <repo>-<Package> next to the repo (a
+    sibling repo may own the name), leaves them and is reported; docker from PATH, otherwise docker in a
     running WSL distribution with its /mnt/<drive> working_dir read as a Windows path; WSL is never
     started for this; without either the compose step is skipped and reported, not an error), and
     processes whose command line, executable or working directory lies in the worktree. Paths are
@@ -475,16 +479,39 @@ function Stop-WorktreeCompose([string]$root, [string]$project, [string]$worktree
     $compose = Get-ComposeProjects
     if (-not $compose.Reachable) { return }
     $names = @()
+    $leftAlone = $false
     foreach ($group in @($compose.Projects | Group-Object Name)) {
         $dirs = @($group.Group | ForEach-Object { $_.WorkingDir } | Where-Object { $_ })
         if (@($group.Group | Where-Object { Test-UnderPath $_.WorkingDir $root })) { $names += $group.Name }
         elseif ($group.Name -eq $project) {
             if (Test-ComposeNameMatchCounts $dirs $worktreeRoot) { $names += $group.Name }
-            else { Write-Host "Compose: $($group.Name) matches the package name, but working_dir $($dirs -join ', ') lies outside worktree_root; left alone." }
+            else { $leftAlone = $true; Write-Host "Compose: $($group.Name) matches the package name, but working_dir $($dirs -join ', ') lies outside worktree_root; left alone." }
         }
     }
-    if (-not $names) { Write-Host 'Compose: no project belongs to this worktree.'; return }
+    if (-not $names) { Write-Host 'Compose: no project belongs to this worktree.' }
     foreach ($name in $names) { Stop-ComposeProject $name }
+    if (-not $leftAlone) { Remove-ComposeLeftovers $project $worktreeRoot }
+}
+
+# Images and volumes of the package project outlive its containers: `docker compose run --rm` leaves
+# no container, and `down` without one finds nothing to remove (agent-skills, found 2026-11-30: 54 GB
+# of package images, 25 GB of package volumes). The label com.docker.compose.project marks what the
+# project built or created; pulled images carry none. No --force: what is still in use stays.
+function Remove-ComposeLeftovers([string]$project, [string]$worktreeRoot) {
+    $sibling = Join-Path (Split-Path -Parent $RepoRoot) $project
+    if ((Test-Path -LiteralPath $sibling) -and -not (Test-UnderPath $sibling $worktreeRoot)) {
+        Write-Host "Compose: $sibling exists next to the repo; images and volumes of $project left alone."
+        return
+    }
+    $filter = @('--filter', "label=com.docker.compose.project=$project")
+    $images = @(& $docker.Exe @($docker.Prefix + @('image', 'ls') + $filter + @('--format', '{{.Repository}}:{{.Tag}}')) | Where-Object { $_ -and $_ -notmatch '<none>' })
+    $volumes = @(& $docker.Exe @($docker.Prefix + @('volume', 'ls', '-q') + $filter) | Where-Object { $_ -and $_.StartsWith("${project}_") })
+    foreach ($kind in @(@{ Name = 'image'; Items = $images }, @{ Name = 'volume'; Items = $volumes })) {
+        if (-not $kind.Items) { continue }
+        & $docker.Exe @($docker.Prefix + @($kind.Name, 'rm') + $kind.Items) | Out-Null
+        if ($LASTEXITCODE -ne 0) { Write-Host "Compose: docker $($kind.Name) rm for $project failed (exit $LASTEXITCODE); what is still in use stays." }
+        else { Write-Host "Removed $($kind.Name)s of ${project}: $($kind.Items -join ', ')." }
+    }
 }
 
 function Stop-FoundProcesses($found) {
@@ -536,6 +563,7 @@ if ($Action -eq 'CleanupStale') {
     function Add-StopEntries([string[]]$lines, [string]$package, [string]$reason, $branch) {
         foreach ($line in $lines) {
             if ($line -match '^Stopped compose project (?<name>.+)\.$') { Add-Entry 'compose' $Matches.name $null 'stopped' "package ${package}: $reason" }
+            elseif ($line -match '^Removed (?<kind>image|volume)s of (?<name>[^:]+): (?<items>.+)\.$') { Add-Entry 'compose' $Matches.name $null 'removed' "$($Matches.kind)s $($Matches.items) of package ${package}: $reason" }
             elseif ($line -match '^Stopped process (?<id>\d+) \((?<name>.*)\)\.$') { Add-Entry 'process' ([int]$Matches.id) $null 'stopped' "$($Matches.name) in package ${package}: $reason" }
             elseif ($line -match '^Worktree removed: (?<path>.+)$') { Add-Entry 'worktree' $package $Matches.path 'removed' $reason $branch }
             elseif ($line -match '^Lock removed: (?<path>.+)$') { Add-Entry 'lock' $package $Matches.path 'removed' $reason }

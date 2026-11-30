@@ -261,6 +261,18 @@ describe('Drehbücher (#14)', () => {
     expect(z.aktiv).toBe(false);
   }, T);
 
+  it('--dauerhaft sweeps once while idle, never while a run works, and not again within a day', async () => {
+    const t = aufbau({ adapter: 'merge: nach_gate\ngate_command: gate voll' });
+    const buch = drehbuch([lauf(3, [...gateGefahren(), { text: ende(3, 13) }])]);
+    const z = await fahre(t.einstellung(buch, [3], { sweepRoot: t.repo, dauerhaft: true, maxDauerMs: 3000 }), t.welt);
+    expect(z.epics['3'].stufe).toBe('fertig');
+    const im = z.ereignisse.map((x) => x.text).filter((x) => /^Dauerbetrieb: sweep\.ps1 gelaufen$/.test(x));
+    expect(im).toHaveLength(1);
+    const reihe = t.p.aufrufe.map((a) => skriptVon(a.slice(1)));
+    expect(reihe.indexOf('merge.ps1')).toBeGreaterThanOrEqual(0);
+    expect(reihe.indexOf('sweep.ps1')).toBeGreaterThan(reihe.indexOf('merge.ps1'));
+  }, T);
+
   describe('#153: what CleanupStale reports after the merge', () => {
     const fahreMit = async (cleanup: () => { code: number; stdout: string; stderr: string }) => {
       const t = aufbau({ cleanup });

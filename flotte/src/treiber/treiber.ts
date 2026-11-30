@@ -6,7 +6,7 @@
 import { createHash } from 'node:crypto';
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { aufrufen, aufrufenAsync, type AsyncAufrufer, type Aufrufer } from '../aufruf.ts';
 import { type Adapter, adapterAus, belege, type EpicBild, freigegebene, sammle } from '../werkzeuge/belegung.ts';
 import { aktiveAuswahl, KONTEN_DATEI, kontenTafel, kontoAus, kurzname, liesKonten } from '../werkzeuge/konten.ts';
@@ -97,6 +97,7 @@ export interface Einstellung {
   verbrauchMaxAlterMin: number;
   /** /mission-nacharbeit while the PR is open when FLOTTE-ENDE names open points (Phase 4.1) */
   nacharbeit: boolean;
+  /** -Root of sweep.ps1; null: no sweep. fahren takes the folder above the repo unless --ohne-sweep */
   sweepRoot: string | null;
   sweepDocker: boolean;
   /** -TempRoot of sweep.ps1; null: its default, the temp folder of the machine */
@@ -479,6 +480,8 @@ export function andockWahl(antwort: string): 'A' | 'B' | 'C' {
 /** gate runs of the driver per epic before it is blocked: the base kept moving while the gate ran */
 export const GATE_GRENZE = 3;
 const GATE_MAX_MS = 90 * 60_000;
+/** a --dauerhaft deployment sweeps at most this often (sweepImDauerbetrieb) */
+const SWEEP_ABSTAND_MS = 24 * 60 * 60_000;
 /** #243: the push of an unknown cause waits this long for the model's summary, then rings with the catalog's line */
 export const URSACHE_WARTEN_MS = 3 * 60_000;
 
@@ -602,6 +605,9 @@ class Treiber {
   gedrosselt = new Map<string, number>();
   /** pings and merges run beside the loop; the loop wakes up when one ends */
   nebenher = new Set<Promise<void>>();
+  /** when the last sweep of a --dauerhaft deployment started; null: none yet since the start */
+  sweepZuletzt: number | null = null;
+  sweepLaeuft = false;
   /** the head of the merge queue while the driver works on it */
   kopfAktiv: number | null = null;
   /** #243: the gate on the red base alone is under way */
@@ -808,6 +814,7 @@ class Treiber {
         await this.wartendeFragen();
         this.verteile();
         this.belege();
+        this.sweepImDauerbetrieb();
       }
       this.paketeLesen();
       this.freigegebenLesen();
@@ -905,6 +912,26 @@ class Treiber {
       this.imLogbuch(n, `Mission #${n} nicht eingesammelt: über die Brücke widerrufen (wieder in den Einsatz nur mit der Handlung „aufnehmen“), ${HERKUNFT_BRUECKE}`);
     }
     return f.epics.filter((x) => !widerrufen.includes(x));
+  }
+
+  /**
+   * A --dauerhaft deployment never ends, so the sweep of abschluss never came (found 2026-11-30: no sweep
+   * for weeks, 54 GB of package images, 21 GB of old build cache). At most once a day, only while nothing
+   * of this driver runs or docks; in the background, CleanupStale keeps what living sessions hold.
+   */
+  sweepImDauerbetrieb(): void {
+    if (!this.e.dauerhaft || !this.e.sweepRoot || this.sweepLaeuft) return;
+    if (this.laufend.size || this.fertig.length || this.mergesOffen.size || this.kopfAktiv !== null) return;
+    const jetzt = this.w.jetzt();
+    if (this.sweepZuletzt !== null && jetzt - this.sweepZuletzt < SWEEP_ABSTAND_MS) return;
+    this.sweepZuletzt = jetzt;
+    this.sweepLaeuft = true;
+    this.nebenbei(this.sweep('Dauerbetrieb').finally(() => (this.sweepLaeuft = false)));
+  }
+
+  async sweep(anlass: string): Promise<void> {
+    const r = await this.w.langsam('pwsh', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', join(this.e.skripte, 'sweep.ps1'), '-Root', this.e.sweepRoot!, ...(this.e.sweepTemp ? ['-TempRoot', this.e.sweepTemp] : []), ...(this.e.sweepDocker ? [] : ['-SkipDocker'])], { timeoutMs: 30 * 60_000 });
+    this.ereignis(null, r.code ? 'sweep.ps1 meldet Fehler' : `${anlass}: sweep.ps1 gelaufen`);
   }
 
   nebenbei(p: Promise<void>): void {
@@ -4769,10 +4796,7 @@ Dein Schritt bald: ${a.mensch_spaeter}` : text);
 
   async abschluss(): Promise<void> {
     if (this.istZuEnde()) {
-      if (this.e.sweepRoot) {
-        const r = await this.w.langsam('pwsh', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', join(this.e.skripte, 'sweep.ps1'), '-Root', this.e.sweepRoot, ...(this.e.sweepTemp ? ['-TempRoot', this.e.sweepTemp] : []), ...(this.e.sweepDocker ? [] : ['-SkipDocker'])], { timeoutMs: 30 * 60_000 });
-        this.ereignis(null, r.code ? 'sweep.ps1 meldet Fehler' : 'Einsatzende: sweep.ps1 gelaufen');
-      }
+      if (this.e.sweepRoot) await this.sweep('Einsatzende');
       this.z.aktiv = false;
       this.ereignis(null, `Einsatz beendet: ${Object.values(this.z.epics).map((ep) => `#${ep.nr} ${ep.stufe}`).join(', ')}`);
     }
@@ -4794,7 +4818,7 @@ export function forgeAus(url: string): string | null {
   return /github\.com[:/]([^/\s]+\/[^/\s]+?)(?:\.git)?\/?$/.exec(url.trim())?.[1] ?? null;
 }
 
-const AUFRUF = 'Aufruf: flotte fahren [<repo>] [--forge <owner/name>] [--epics 3,4] --konten <konto>[,<konto>] [--admiral <konto>] [--dauerhaft] [--skill epic] [--modell m] [--admiral-modell fable] [--admiral-effort high] [--ping-modell haiku] [--leerlauf-min 60] [--takt-s 60] [--platte-min-gb 20] [--ram-warn 75] [--obergrenze n] [--konto-max <konto>=n] [--sweep-root <dir>] [--sweep-temp <dir>] [--ohne-docker] [--ohne-nacharbeit] [--merge-skript <merge.ps1>] [--max-min n] [--bruecke <url>] [--meldung an|aus] [--lernschleife an|aus]. Ein Konto ist 1, 2, 3, ein Ordnername im Benutzerverzeichnis oder ein Pfad.';
+const AUFRUF = 'Aufruf: flotte fahren [<repo>] [--forge <owner/name>] [--epics 3,4] --konten <konto>[,<konto>] [--admiral <konto>] [--dauerhaft] [--skill epic] [--modell m] [--admiral-modell fable] [--admiral-effort high] [--ping-modell haiku] [--leerlauf-min 60] [--takt-s 60] [--platte-min-gb 20] [--ram-warn 75] [--obergrenze n] [--konto-max <konto>=n] [--sweep-root <dir> | --ohne-sweep] [--sweep-temp <dir>] [--ohne-docker] [--ohne-nacharbeit] [--merge-skript <merge.ps1>] [--max-min n] [--bruecke <url>] [--meldung an|aus] [--lernschleife an|aus]. Ein Konto ist 1, 2, 3, ein Ordnername im Benutzerverzeichnis oder ein Pfad.';
 
 /**
  * The settings of `flotte fahren` (acceptance 3, decisions A, B, D): without <repo> the repository of
@@ -4856,7 +4880,7 @@ export function einstellungAus(argv: string[], cwd: string = process.cwd(), aufr
     if (i < 0 || !e.konten.includes(k) || !(Number(t.slice(i + 1)) >= 0)) throw new Error(`--konto-max ${t}: <konto aus --konten>=<zahl>`);
     e.kontoMax[k] = Number(t.slice(i + 1));
   }
-  e.sweepRoot = wert(argv, '--sweep-root') ?? null;
+  e.sweepRoot = argv.includes('--ohne-sweep') ? null : resolve(wert(argv, '--sweep-root') ?? dirname(repo));
   e.sweepTemp = wert(argv, '--sweep-temp') ?? null;
   e.sweepDocker = !argv.includes('--ohne-docker');
   e.mergeSkript = resolve(wert(argv, '--merge-skript') ?? e.mergeSkript);

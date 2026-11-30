@@ -82,7 +82,7 @@ Mögliche Schalter:
 | `--platte-min-gb` | `20` |
 | `--ram-warn` | aus dem Adapter, sonst `75`; geht auch an `ram.ps1` |
 | `--obergrenze` | aus der Wochen-Hochrechnung (4, 2 oder 1); fest gesetzt nur für Proben |
-| `--sweep-root <dir>` und `--sweep-temp <dir>` | ohne Angabe läuft kein Sweep |
+| `--sweep-root <dir>` und `--sweep-temp <dir>` | der Ordner über dem Repository; `sweep.ps1` läuft am Einsatzende, mit `--dauerhaft` höchstens einmal am Tag, wenn nichts läuft und nichts andockt. `--ohne-sweep`: kein Sweep |
 | `--ohne-docker` | Docker wird mit aufgeräumt |
 | `--ohne-nacharbeit` | Nacharbeit läuft |
 | `--merge-skript` | `mission/scripts/merge.ps1` |

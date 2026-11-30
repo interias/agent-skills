@@ -140,7 +140,10 @@ ohne `git switch` und ohne neue Branches. Er ruft `Up`, `Down` und `CleanupStale
 
 Nach dem Andocken, und ebenso nach einem nicht abgenommenen Paket: `Down -Package <nr>`. `Down`
 stoppt zuerst, was dem Worktree klar gehört (Compose-Projekte samt der Images, die sie selbst
-gebaut haben — `down --rmi local`, gezogene Images bleiben —, und Prozesse), prüft dann auf einen
+gebaut haben — `down --rmi local`, gezogene Images bleiben —, und Prozesse). Images und Volumes mit
+dem Etikett `com.docker.compose.project=<repo>-<nr>` (Volumes nur `<repo>-<nr>_*`) entfernt es auch
+dann, wenn kein Container mehr steht, denn `docker compose run --rm` hinterlässt keinen; ohne
+`--force`, und nicht, wenn neben dem Repository ein Ordner `<repo>-<nr>` liegt. Dann prüft es auf einen
 sauberen Worktree und entfernt die Verweise einzeln, bevor Git den Worktree wegnimmt. Die
 Reihenfolge ist fest, weil ein rekursives Löschen einer Junction folgt: **Am 18.09.2026 hat in
 KOKOS ein rekursives Löschen einer Worktree-Hülle das echte `node_modules` im Hauptverzeichnis
