@@ -26,12 +26,10 @@
     com.docker.compose.project.working_dir lies in the worktree, or named <repo>-<Package> when
     they have no working_dir or one container's working_dir lies under worktree_root (a name match
     with every working_dir outside worktree_root is left alone and reported: a parallel project
-    may share the name; `docker compose -p <name> down --rmi local`, which also removes the images
-    the project built itself and keeps pulled ones; then, for <repo>-<Package> also without any
-    container left (a test run with `docker compose run --rm` leaves none), the images and the
-    volumes named <repo>-<Package>_* that carry the label com.docker.compose.project=<repo>-<Package>
-    are removed without force; one still in use, or a folder <repo>-<Package> next to the repo (a
-    sibling repo may own the name), leaves them and is reported; docker from PATH, otherwise docker in a
+    may share the name; `docker compose -p <name> down`, for a project of another name with
+    `--rmi local`. The images and volumes of <repo>-<Package> stay for 72 hours: Down only notes the
+    time in <git common dir>/epic-leftovers/<Package>.json, CleanupStale removes them afterwards
+    (below), and Up drops the note; docker from PATH, otherwise docker in a
     running WSL distribution with its /mnt/<drive> working_dir read as a Windows path; WSL is never
     started for this; without either the compose step is skipped and reported, not an error), and
     processes whose command line, executable or working directory lies in the worktree. Paths are
@@ -76,6 +74,12 @@
       .git directory, or a .git file naming a gitdir outside this repo). Anything else under
       worktree_root is not attributable to a run and stays untouched; a lock never makes such a
       folder a target either.
+    - Notes in epic-leftovers older than 72 hours: the images, and the volumes named
+      <repo>-<Package>_*, with the label com.docker.compose.project=<repo>-<Package> are removed
+      without force, also when no container is left (`docker compose run --rm` leaves none). They and
+      the note stay while a lock, the worktree folder or a container of the project exists, while one
+      is in use, or while a folder <repo>-<Package> lies next to the repo (a sibling repo may own the
+      name).
     Without docker on PATH or in a running WSL distribution the compose part is skipped and
     reported, not an error.
     stdout carries exactly one JSON array; each entry has kind (lock, process, compose, worktree),
@@ -459,11 +463,14 @@ function Get-ComposeProjects {
     @{ Reachable = $true; Projects = $projects }
 }
 
-# --rmi local also removes the images the project built itself (pulled ones stay): a package stack
-# otherwise leaves its images behind for good (KOKOS package 275: 4.4 GB, found 2026-11-12).
-function Stop-ComposeProject([string]$name) {
-    & $docker.Exe @($docker.Prefix + @('compose', '-p', $name, 'down', '--rmi', 'local')) | Out-Null
-    if ($LASTEXITCODE -ne 0) { Fail "docker compose -p $name down --rmi local failed (exit $LASTEXITCODE). Nothing removed." }
+# --rmi local also removes the images the project built itself (pulled ones stay), otherwise they stay
+# for good (KOKOS package 275: 4.4 GB, found 2026-11-12). The package project itself comes without it:
+# its images have the grace period of Set-ComposeLeftovers.
+function Stop-ComposeProject([string]$name, [bool]$keepImages) {
+    $down = @('compose', '-p', $name, 'down')
+    if (-not $keepImages) { $down += @('--rmi', 'local') }
+    & $docker.Exe @($docker.Prefix + $down) | Out-Null
+    if ($LASTEXITCODE -ne 0) { Fail "docker $($down -join ' ') failed (exit $LASTEXITCODE). Nothing removed." }
     Write-Host "Stopped compose project $name."
 }
 
@@ -475,7 +482,8 @@ function Test-ComposeNameMatchCounts($dirs, [string]$worktreeRoot) {
     [bool](-not $dirs -or @($dirs | Where-Object { try { Test-UnderPath (Get-FullPath $_) $worktreeRoot } catch { $false } }))
 }
 
-function Stop-WorktreeCompose([string]$root, [string]$project, [string]$worktreeRoot) {
+function Stop-WorktreeCompose([string]$root, [string]$package, [string]$worktreeRoot) {
+    $project = Get-ComposeProjectName $RepoRoot $package
     $compose = Get-ComposeProjects
     if (-not $compose.Reachable) { return }
     $names = @()
@@ -489,29 +497,48 @@ function Stop-WorktreeCompose([string]$root, [string]$project, [string]$worktree
         }
     }
     if (-not $names) { Write-Host 'Compose: no project belongs to this worktree.' }
-    foreach ($name in $names) { Stop-ComposeProject $name }
-    if (-not $leftAlone) { Remove-ComposeLeftovers $project $worktreeRoot }
+    foreach ($name in $names) { Stop-ComposeProject $name ($name -eq $project) }
+    if (-not $leftAlone) { Set-ComposeLeftovers $package }
+}
+
+# How long the images and volumes of a package stay after Down, counted from Down: the creation date of
+# an image built from cache says nothing about its last use.
+$leftoverHours = 72
+
+function Get-LeftoverPath([string]$package) {
+    Join-Path (Split-Path -Parent (Split-Path -Parent (Get-LockPath $RepoRoot $package))) "epic-leftovers\$package.json"
+}
+
+function Set-ComposeLeftovers([string]$package) {
+    $path = Get-LeftoverPath $package
+    New-Item -ItemType Directory -Path (Split-Path -Parent $path) -Force | Out-Null
+    [IO.File]::WriteAllText($path, (ConvertTo-Json @{ since = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds() }))
 }
 
 # Images and volumes of the package project outlive its containers: `docker compose run --rm` leaves
 # no container, and `down` without one finds nothing to remove (agent-skills, found 2026-11-30: 54 GB
 # of package images, 25 GB of package volumes). The label com.docker.compose.project marks what the
-# project built or created; pulled images carry none. No --force: what is still in use stays.
+# project built or created; pulled images carry none. No --force: what is still in use stays. $true
+# when nothing is left to remove.
 function Remove-ComposeLeftovers([string]$project, [string]$worktreeRoot) {
     $sibling = Join-Path (Split-Path -Parent $RepoRoot) $project
     if ((Test-Path -LiteralPath $sibling) -and -not (Test-UnderPath $sibling $worktreeRoot)) {
         Write-Host "Compose: $sibling exists next to the repo; images and volumes of $project left alone."
-        return
+        return $false
     }
     $filter = @('--filter', "label=com.docker.compose.project=$project")
     $images = @(& $docker.Exe @($docker.Prefix + @('image', 'ls') + $filter + @('--format', '{{.Repository}}:{{.Tag}}')) | Where-Object { $_ -and $_ -notmatch '<none>' })
+    if ($LASTEXITCODE -ne 0) { Fail "docker image ls for $project failed (exit $LASTEXITCODE). Nothing removed." }
     $volumes = @(& $docker.Exe @($docker.Prefix + @('volume', 'ls', '-q') + $filter) | Where-Object { $_ -and $_.StartsWith("${project}_") })
+    if ($LASTEXITCODE -ne 0) { Fail "docker volume ls for $project failed (exit $LASTEXITCODE). Nothing removed." }
+    $all = $true
     foreach ($kind in @(@{ Name = 'image'; Items = $images }, @{ Name = 'volume'; Items = $volumes })) {
         if (-not $kind.Items) { continue }
         & $docker.Exe @($docker.Prefix + @($kind.Name, 'rm') + $kind.Items) | Out-Null
-        if ($LASTEXITCODE -ne 0) { Write-Host "Compose: docker $($kind.Name) rm for $project failed (exit $LASTEXITCODE); what is still in use stays." }
+        if ($LASTEXITCODE -ne 0) { $all = $false; Write-Host "Compose: docker $($kind.Name) rm for $project failed (exit $LASTEXITCODE); what is still in use stays." }
         else { Write-Host "Removed $($kind.Name)s of ${project}: $($kind.Items -join ', ')." }
     }
+    $all
 }
 
 function Stop-FoundProcesses($found) {
@@ -709,7 +736,7 @@ if ($Action -eq 'CleanupStale') {
                 if (Test-UnderPath $RepoRoot $wt) { throw "$wt holds the main checkout. Nothing stopped." }
                 if (Test-ForeignGitFolder $wt) { throw "$wt is a repo or a worktree of another repo. Nothing stopped." }
                 $script:hostLines = @()
-                Stop-WorktreeCompose $wt (Get-ComposeProjectName $RepoRoot $file.BaseName) $worktreeRoot
+                Stop-WorktreeCompose $wt $file.BaseName $worktreeRoot
                 Stop-FoundProcesses @(Get-WorktreeProcesses $wt)
                 Add-StopEntries $hostLines $name $reason $branch
                 if ($registered) {
@@ -775,10 +802,33 @@ if ($Action -eq 'CleanupStale') {
                 }
                 try {
                     $script:hostLines = @()
-                    Stop-ComposeProject $group.Name
+                    $own = @($names | Where-Object { (Get-ComposeProjectName $RepoRoot $_) -eq $group.Name })
+                    Stop-ComposeProject $group.Name ([bool]$own)
+                    foreach ($n in $own) { Set-ComposeLeftovers $n }
                     Add-StopEntries $hostLines ($names -join ', ') 'orphan, no registered worktree and no lock' $null
                 } catch {
                     Add-Failure 'compose' $group.Name $null $_.Exception.Message
+                }
+            }
+
+            # Images and volumes of packages whose Down is longer ago than the grace period.
+            $leftoverDir = Split-Path -Parent (Get-LeftoverPath 'x')
+            $notes = if (Test-Path -LiteralPath $leftoverDir) { @(Get-ChildItem -LiteralPath $leftoverDir -Filter '*.json' -File) } else { @() }
+            foreach ($note in $notes) {
+                $name = $note.BaseName
+                $leftover = Get-ComposeProjectName $RepoRoot $name
+                try {
+                    $since = [long](Get-Content -LiteralPath $note.FullName -Raw | ConvertFrom-Json).since
+                    if ($since -le 0) { throw "$($note.FullName) names no time. Nothing removed." }
+                    if ([DateTimeOffset]::UtcNow.ToUnixTimeSeconds() - $since -lt $leftoverHours * 3600) { continue }
+                    if ((Test-Path -LiteralPath (Get-LockPath $RepoRoot $name)) -or (Test-Path -LiteralPath (Join-Path $worktreeRoot $name))) { continue }
+                    if (@($compose.Projects | Where-Object { $_.Name -eq $leftover })) { continue }
+                    $script:hostLines = @()
+                    $gone = Remove-ComposeLeftovers $leftover $worktreeRoot
+                    Add-StopEntries $hostLines $name "Down more than $leftoverHours hours ago" $null
+                    if ($gone) { Remove-Item -LiteralPath $note.FullName -Force }
+                } catch {
+                    Add-Failure 'compose' $leftover $note.FullName $_.Exception.Message
                 }
             }
         }
@@ -872,7 +922,7 @@ if ($Action -eq 'Down') {
             if (Test-ReparsePoint $WorktreePath) { Fail "$WorktreePath is a link and no worktree git knows. Lock $lockPath and the link left in place." }
             if (@(Get-ChildItem -LiteralPath $WorktreePath -Force).Count) { Fail "$WorktreePath is no worktree git knows and not empty. Lock $lockPath and the folder left in place; look at it by hand." }
         }
-        Stop-WorktreeCompose $WorktreePath $project (Get-WorktreeRoot $adapter $RepoRoot)
+        Stop-WorktreeCompose $WorktreePath $Package (Get-WorktreeRoot $adapter $RepoRoot)
         Stop-FoundProcesses @(Get-WorktreeProcesses $WorktreePath)
         if ($linked -contains $WorktreePath) { Invoke-Git @('-C', $RepoRoot, 'worktree', 'prune') | Out-Null }
         if (Test-Path -LiteralPath $WorktreePath) { [IO.Directory]::Delete($WorktreePath, $false) }
@@ -887,7 +937,7 @@ if ($Action -eq 'Down') {
     if ($linked -notcontains $WorktreePath) { Fail "$WorktreePath is not a linked worktree of $RepoRoot. Nothing stopped, nothing removed." }
     if (-not (Test-Path -LiteralPath (Get-ManifestPath $WorktreePath))) { Fail "No manifest for $WorktreePath - this worktree was not created by worktree.ps1. Nothing stopped, nothing removed." }
     # Stop what clearly belongs to the worktree before anything is removed.
-    Stop-WorktreeCompose $WorktreePath $project (Get-WorktreeRoot $adapter $RepoRoot)
+    Stop-WorktreeCompose $WorktreePath $Package (Get-WorktreeRoot $adapter $RepoRoot)
     $found = @(Get-WorktreeProcesses $WorktreePath)
     Stop-FoundProcesses $found
     if (-not $found) { Write-Host 'Processes: none ran in this worktree.' }
@@ -899,6 +949,8 @@ if ($Action -eq 'Up') {
         if (-not $From) { Fail '-Detach needs -From, the commit the detached HEAD stands on.' }
     } elseif (-not $Branch) { Fail "$Action needs -Branch." }
     if (Test-Path -LiteralPath $WorktreePath) { Fail "$WorktreePath already exists. Not reusing or overwriting it." }
+    $leftoverNote = Get-LeftoverPath $Package
+    if (Test-Path -LiteralPath $leftoverNote) { Remove-Item -LiteralPath $leftoverNote -Force }
 
     # Check every input before the worktree exists, so a bad call leaves nothing behind.
     foreach ($dir in $LinkDirs) {

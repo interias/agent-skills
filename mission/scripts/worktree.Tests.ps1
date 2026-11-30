@@ -136,6 +136,14 @@ exit /b EXIT
     $dir
 }
 
+# The note of Down about the images and volumes of package 1, and one written -hours ago.
+function Get-NotePath($t) { Join-Path $t.Repo '.git\epic-leftovers\1.json' }
+
+function Set-Note($t, [int]$hours) {
+    New-Item -ItemType Directory -Path (Split-Path (Get-NotePath $t)) -Force | Out-Null
+    Set-Content -Path (Get-NotePath $t) -Value (ConvertTo-Json @{ since = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds() - $hours * 3600 })
+}
+
 function Get-StubCalls([string]$stub) {
     $log = Join-Path $stub 'calls.log'
     if (Test-Path $log) { Get-Content $log -Raw } else { '' }
@@ -434,42 +442,26 @@ Describe 'worktree.ps1 Down' {
         (Invoke-Up $t).Exit | Should Be 0
         $r = Invoke-DownWithDocker $t @(@{ Project = 'repo-1' })
         $r.Exit | Should Be 0
-        $r.Calls | Should Match '(?m)^compose -p repo-1 down --rmi local'
+        $r.Calls | Should Match '(?m)^compose -p repo-1 down\s*$'
         $r.Output | Should Match 'Stopped compose project repo-1'
     }
 
-    It 'removes the images and volumes of <repo>-<nr> when no container is left' {
+    It 'keeps the images and volumes of <repo>-<nr> and notes the time' {
         $t = New-AdapterRepo
         (Invoke-Up $t).Exit | Should Be 0
-        $r = Invoke-DownWithDocker $t @() -Images @('repo-1-web:latest', '<none>:<none>') -Volumes @('repo-1_daten', 'shared-cache')
-        $r.Exit | Should Be 0
-        $r.Calls | Should Not Match '(?m)^compose '
-        $r.Calls | Should Match '(?m)^image ls --filter label=com\.docker\.compose\.project=repo-1 '
-        $r.Calls | Should Match '(?m)^image rm repo-1-web:latest\s*$'
-        $r.Calls | Should Match '(?m)^volume rm repo-1_daten\s*$'
-        $r.Output | Should Match 'Removed images of repo-1: repo-1-web:latest\.'
-        $r.Output | Should Match 'Removed volumes of repo-1: repo-1_daten\.'
-        Test-Path $t.Worktree | Should Be $false
-    }
-
-    It 'goes on with Down when an image or volume is still in use' {
-        $t = New-AdapterRepo
-        (Invoke-Up $t).Exit | Should Be 0
-        $r = Invoke-DownWithDocker $t @() -Images @('repo-1-web:latest') -Volumes @('repo-1_daten') -RmExit 1
-        $r.Exit | Should Be 0
-        $r.Output | Should Match 'docker image rm for repo-1 failed \(exit 1\); what is still in use stays\.'
-        Test-Path $t.Worktree | Should Be $false
-    }
-
-    It 'leaves images and volumes alone when a folder <repo>-<nr> lies next to the repo' {
-        $t = New-AdapterRepo
-        (Invoke-Up $t).Exit | Should Be 0
-        $sibling = Join-Path (Split-Path $t.Repo) 'repo-1'
-        New-Item -ItemType Directory -Path $sibling | Out-Null
         $r = Invoke-DownWithDocker $t @() -Images @('repo-1-web:latest') -Volumes @('repo-1_daten')
         $r.Exit | Should Be 0
         $r.Calls | Should Not Match '(?m)^(image|volume) '
-        $r.Output | Should Match 'exists next to the repo; images and volumes of repo-1 left alone\.'
+        $note = Get-Content (Get-NotePath $t) -Raw | ConvertFrom-Json
+        [Math]::Abs([DateTimeOffset]::UtcNow.ToUnixTimeSeconds() - $note.since) -lt 120 | Should Be $true
+        Test-Path $t.Worktree | Should Be $false
+    }
+
+    It 'drops the note when Up brings the package back' {
+        $t = New-AdapterRepo
+        Set-Note $t 100
+        (Invoke-Up $t).Exit | Should Be 0
+        Test-Path (Get-NotePath $t) | Should Be $false
     }
 
     It 'leaves a name match alone whose working_dir lies outside worktree_root' {
@@ -592,10 +584,10 @@ Describe 'worktree.ps1 Down' {
 }
 
 # CleanupStale with stdout and stderr apart; docker is taken out of PATH unless a stub is given.
-function Invoke-Cleanup($t, $containers = $null, [switch]$Wsl, [string[]]$Images = @(), [string[]]$Volumes = @()) {
+function Invoke-Cleanup($t, $containers = $null, [switch]$Wsl, [string[]]$Images = @(), [string[]]$Volumes = @(), [int]$RmExit = 0) {
     $saved = $env:PATH
     $stub = $null
-    if ($null -ne $containers) { $stub = New-DockerStub $containers -Wsl:$Wsl -Images $Images -Volumes $Volumes; $env:PATH = "$stub;$(Get-PathWithoutDocker)" } else { $env:PATH = Get-PathWithoutDocker }
+    if ($null -ne $containers) { $stub = New-DockerStub $containers -Wsl:$Wsl -Images $Images -Volumes $Volumes -RmExit $RmExit; $env:PATH = "$stub;$(Get-PathWithoutDocker)" } else { $env:PATH = Get-PathWithoutDocker }
     try {
         $r = Invoke-Worktree @('-Action', 'CleanupStale', '-RepoRoot', $t.Repo)
     } finally { $env:PATH = $saved }
@@ -1014,18 +1006,64 @@ Describe 'worktree.ps1 CleanupStale' {
         Test-Path $t.Worktree | Should Be $false
     }
 
-    It 'reports the images and volumes of a dead lock that it removed' {
+    It 'removes images and volumes of a package 72 hours after Down, also without a container' {
+        $t = New-AdapterRepo
+        Set-Note $t 73
+        $r = Invoke-Cleanup $t @() -Images @('repo-1-web:latest', '<none>:<none>') -Volumes @('repo-1_daten', 'shared-cache')
+        $r.Exit | Should Be 0
+        $r.Calls | Should Match '(?m)^image ls --filter label=com\.docker\.compose\.project=repo-1 '
+        $r.Calls | Should Match '(?m)^image rm repo-1-web:latest\s*$'
+        $r.Calls | Should Match '(?m)^volume rm repo-1_daten\s*$'
+        $removed = @(Find-Entry $r 'compose' 'repo-1' | Where-Object { $_.action -eq 'removed' })
+        $removed.Count | Should Be 2
+        Test-Path (Get-NotePath $t) | Should Be $false
+    }
+
+    It 'leaves images and volumes alone before 72 hours are over' {
+        $t = New-AdapterRepo
+        Set-Note $t 71
+        $r = Invoke-Cleanup $t @() -Images @('repo-1-web:latest') -Volumes @('repo-1_daten')
+        $r.Exit | Should Be 0
+        $r.Calls | Should Not Match '(?m)^(image|volume) '
+        Test-Path (Get-NotePath $t) | Should Be $true
+    }
+
+    foreach ($case in 'lock', 'worktree', 'container', 'sibling') {
+        It "keeps images, volumes and note after 72 hours while there is still a $case" {
+            $t = New-AdapterRepo
+            $containers = @()
+            if ($case -eq 'lock' -or $case -eq 'worktree') { (Invoke-Up $t).Exit | Should Be 0 }
+            if ($case -eq 'worktree') { Remove-Item (Join-Path $t.Repo '.git\epic-locks\1.json') }
+            $outside = Join-Path (Split-Path $t.Repo) 'elsewhere'
+            if ($case -eq 'container') { $containers = @(@{ Project = 'repo-1'; WorkingDir = $outside }) }
+            if ($case -eq 'sibling') { New-Item -ItemType Directory -Path (Join-Path (Split-Path $t.Repo) 'repo-1') | Out-Null }
+            Set-Note $t 100
+            $r = Invoke-Cleanup $t $containers -Images @('repo-1-web:latest') -Volumes @('repo-1_daten')
+            $r.Exit | Should Be 0
+            $r.Calls | Should Not Match '(?m)^(image|volume) rm'
+            Test-Path (Get-NotePath $t) | Should Be $true
+        }
+    }
+
+    It 'keeps the note for the next run when an image is still in use' {
+        $t = New-AdapterRepo
+        Set-Note $t 100
+        $r = Invoke-Cleanup $t @() -Images @('repo-1-web:latest') -RmExit 1
+        $r.Exit | Should Be 0
+        $r.Err | Should Match 'docker image rm for repo-1 failed \(exit 1\); what is still in use stays\.'
+        Test-Path (Get-NotePath $t) | Should Be $true
+    }
+
+    It 'keeps the volumes of a dirty worktree that Down leaves, also after 72 hours' {
         $t = New-AdapterRepo
         $session = Start-Session
         (Invoke-Up $t $session.Id).Exit | Should Be 0
+        Set-Content -Path (Join-Path $t.Worktree 'new.txt') -Value 'work'
         Stop-Session $session
+        Set-Note $t 100
         $r = Invoke-Cleanup $t @() -Images @('repo-1-web:latest') -Volumes @('repo-1_daten')
-        $r.Exit | Should Be 0
-        $removed = @(Find-Entry $r 'compose' 'repo-1' | Where-Object { $_.action -eq 'removed' })
-        $removed.Count | Should Be 2
-        ($removed.reason -join ' ') | Should Match 'images repo-1-web:latest of package 1'
-        ($removed.reason -join ' ') | Should Match 'volumes repo-1_daten of package 1'
-        Test-Path $t.Worktree | Should Be $false
+        Test-Path $t.Worktree | Should Be $true
+        $r.Calls | Should Not Match '(?m)^(image|volume) rm'
     }
 
     It 'prints an empty list and nothing to do on a clean repo' {

@@ -139,11 +139,13 @@ ohne `git switch` und ohne neue Branches. Er ruft `Up`, `Down` und `CleanupStale
 ## Abräumen
 
 Nach dem Andocken, und ebenso nach einem nicht abgenommenen Paket: `Down -Package <nr>`. `Down`
-stoppt zuerst, was dem Worktree klar gehört (Compose-Projekte samt der Images, die sie selbst
-gebaut haben — `down --rmi local`, gezogene Images bleiben —, und Prozesse). Images und Volumes mit
-dem Etikett `com.docker.compose.project=<repo>-<nr>` (Volumes nur `<repo>-<nr>_*`) entfernt es auch
-dann, wenn kein Container mehr steht, denn `docker compose run --rm` hinterlässt keinen; ohne
-`--force`, und nicht, wenn neben dem Repository ein Ordner `<repo>-<nr>` liegt. Dann prüft es auf einen
+stoppt zuerst, was dem Worktree klar gehört (Compose-Projekte und Prozesse). Images und Volumes mit
+dem Etikett `com.docker.compose.project=<repo>-<nr>` (Volumes nur `<repo>-<nr>_*`) bleiben danach
+**72 Stunden** liegen: `Down` notiert nur die Zeit in `epic-leftovers/<nr>.json` im Git-Verzeichnis.
+Nach der Frist entfernt sie `CleanupStale` (auch über `sweep.ps1`), auch wenn kein Container mehr steht,
+denn `docker compose run --rm` hinterlässt keinen; ohne `--force`, und nicht, solange es Lock, Worktree
+oder Container des Pakets gibt oder neben dem Repository ein Ordner `<repo>-<nr>` liegt. Ein neues `Up`
+des Pakets löscht die Notiz. Dann prüft `Down` auf einen
 sauberen Worktree und entfernt die Verweise einzeln, bevor Git den Worktree wegnimmt. Die
 Reihenfolge ist fest, weil ein rekursives Löschen einer Junction folgt: **Am 18.09.2026 hat in
 KOKOS ein rekursives Löschen einer Worktree-Hülle das echte `node_modules` im Hauptverzeichnis
