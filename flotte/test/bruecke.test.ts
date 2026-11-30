@@ -1017,6 +1017,13 @@ describe('Einstellungen über die Brücke (#58)', () => {
     expect([dauer.auto, dauer.gesetzt?.includes('einsammeln')]).toEqual([true, true]);
   });
 
+  it('sweep.ps1 gets the folder above the repo unless --sweep-root names one or --ohne-sweep switches it off', () => {
+    const git: Aufrufer = (_p, args) => ({ code: 0, stdout: args.includes('get-url') ? 'https://github.com/o/r.git\n' : '/git/r/.git\n', stderr: '' });
+    expect(einstellungAus(['/git/r', '--konten', '/k'], '/git/r', git).sweepRoot).toBe(resolve('/git'));
+    expect(einstellungAus(['/git/r', '--konten', '/k', '--sweep-root', '/w'], '/git/r', git).sweepRoot).toBe(resolve('/w'));
+    expect(einstellungAus(['/git/r', '--konten', '/k', '--ohne-sweep'], '/git/r', git).sweepRoot).toBeNull();
+  });
+
   it('Tag O: --lernschleife an|aus is the start parameter of the switch, out of the box aus; another word is refused', () => {
     const git: Aufrufer = (_p, args) => ({ code: 0, stdout: args.includes('get-url') ? 'https://github.com/o/r.git\n' : '/r/.git\n', stderr: '' });
     const ohne = einstellungAus(['/r', '--konten', '/k'], '/r', git);

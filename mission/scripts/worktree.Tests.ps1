@@ -90,8 +90,9 @@ function Get-PathWithoutDocker {
 
 # A docker.cmd that logs every call and answers `ps` and `inspect` with the given containers.
 # With -Wsl a wsl.cmd instead: it answers `--list --running --quiet` with -Running and runs
-# `-d <distro> -e docker ...` like docker.cmd. Every docker call exits with -DockerExit.
-function New-DockerStub($containers, [switch]$Wsl, [string[]]$Running = @('Ubuntu'), [int]$DockerExit = 0) {
+# `-d <distro> -e docker ...` like docker.cmd. Every docker call exits with -DockerExit, `image rm` and
+# `volume rm` with -RmExit. `image ls` and `volume ls` answer with -Images and -Volumes, whatever the filter.
+function New-DockerStub($containers, [switch]$Wsl, [string[]]$Running = @('Ubuntu'), [int]$DockerExit = 0, [string[]]$Images = @(), [string[]]$Volumes = @(), [int]$RmExit = 0) {
     $dir = Join-Path $TestDrive ([guid]::NewGuid().ToString('N').Substring(0, 8) + '-docker')
     New-Item -ItemType Directory -Path $dir | Out-Null
     if ($Wsl) {
@@ -101,11 +102,14 @@ echo %*>>"%~dp0calls.log"
 if "%1"=="--list" goto list
 if "%5"=="ps" type "%~dp0ps.txt"
 if "%5"=="inspect" type "%~dp0inspect.json"
+if "%6"=="ls" if "%5"=="image" type "%~dp0images.txt"
+if "%6"=="ls" if "%5"=="volume" type "%~dp0volumes.txt"
+if "%6"=="rm" exit /b RMEXIT
 exit /b EXIT
 :list
 type "%~dp0running.txt"
 exit /b 0
-'@).Replace('EXIT', "$DockerExit")
+'@).Replace('RMEXIT', "$RmExit").Replace('EXIT', "$DockerExit")
         $names = if ($Running) { $Running } else { 'There are no running distributions.' }
         Set-Content -Path (Join-Path $dir 'running.txt') -Encoding Ascii -Value $names
     } else {
@@ -114,8 +118,11 @@ exit /b 0
 echo %*>>"%~dp0calls.log"
 if "%1"=="ps" type "%~dp0ps.txt"
 if "%1"=="inspect" type "%~dp0inspect.json"
+if "%2"=="ls" if "%1"=="image" type "%~dp0images.txt"
+if "%2"=="ls" if "%1"=="volume" type "%~dp0volumes.txt"
+if "%2"=="rm" exit /b RMEXIT
 exit /b EXIT
-'@).Replace('EXIT', "$DockerExit")
+'@).Replace('RMEXIT', "$RmExit").Replace('EXIT', "$DockerExit")
     }
     $i = 0
     $list = @(foreach ($c in $containers) {
@@ -123,6 +130,8 @@ exit /b EXIT
         @{ Id = "c$i"; Config = @{ Labels = @{ 'com.docker.compose.project' = $c.Project; 'com.docker.compose.project.working_dir' = $c.WorkingDir } } }
     })
     Set-Content -Path (Join-Path $dir 'ps.txt') -Encoding Ascii -Value ($list | ForEach-Object { $_.Id })
+    Set-Content -Path (Join-Path $dir 'images.txt') -Encoding Ascii -Value $Images
+    Set-Content -Path (Join-Path $dir 'volumes.txt') -Encoding Ascii -Value $Volumes
     Set-Content -Path (Join-Path $dir 'inspect.json') -Encoding Ascii -Value (ConvertTo-Json -InputObject $list -Depth 5)
     $dir
 }
@@ -142,8 +151,8 @@ function Invoke-DownWithPath($t, [string]$path) {
     try { $env:PATH = $path; Invoke-Down $t } finally { $env:PATH = $saved }
 }
 
-function Invoke-DownWithDocker($t, $containers) {
-    $stub = New-DockerStub $containers
+function Invoke-DownWithDocker($t, $containers, [string[]]$Images = @(), [string[]]$Volumes = @(), [int]$RmExit = 0) {
+    $stub = New-DockerStub $containers -Images $Images -Volumes $Volumes -RmExit $RmExit
     $r = Invoke-DownWithPath $t "$stub;$(Get-PathWithoutDocker)"
     $r.Calls = Get-StubCalls $stub
     $r
@@ -429,6 +438,40 @@ Describe 'worktree.ps1 Down' {
         $r.Output | Should Match 'Stopped compose project repo-1'
     }
 
+    It 'removes the images and volumes of <repo>-<nr> when no container is left' {
+        $t = New-AdapterRepo
+        (Invoke-Up $t).Exit | Should Be 0
+        $r = Invoke-DownWithDocker $t @() -Images @('repo-1-web:latest', '<none>:<none>') -Volumes @('repo-1_daten', 'shared-cache')
+        $r.Exit | Should Be 0
+        $r.Calls | Should Not Match '(?m)^compose '
+        $r.Calls | Should Match '(?m)^image ls --filter label=com\.docker\.compose\.project=repo-1 '
+        $r.Calls | Should Match '(?m)^image rm repo-1-web:latest\s*$'
+        $r.Calls | Should Match '(?m)^volume rm repo-1_daten\s*$'
+        $r.Output | Should Match 'Removed images of repo-1: repo-1-web:latest\.'
+        $r.Output | Should Match 'Removed volumes of repo-1: repo-1_daten\.'
+        Test-Path $t.Worktree | Should Be $false
+    }
+
+    It 'goes on with Down when an image or volume is still in use' {
+        $t = New-AdapterRepo
+        (Invoke-Up $t).Exit | Should Be 0
+        $r = Invoke-DownWithDocker $t @() -Images @('repo-1-web:latest') -Volumes @('repo-1_daten') -RmExit 1
+        $r.Exit | Should Be 0
+        $r.Output | Should Match 'docker image rm for repo-1 failed \(exit 1\); what is still in use stays\.'
+        Test-Path $t.Worktree | Should Be $false
+    }
+
+    It 'leaves images and volumes alone when a folder <repo>-<nr> lies next to the repo' {
+        $t = New-AdapterRepo
+        (Invoke-Up $t).Exit | Should Be 0
+        $sibling = Join-Path (Split-Path $t.Repo) 'repo-1'
+        New-Item -ItemType Directory -Path $sibling | Out-Null
+        $r = Invoke-DownWithDocker $t @() -Images @('repo-1-web:latest') -Volumes @('repo-1_daten')
+        $r.Exit | Should Be 0
+        $r.Calls | Should Not Match '(?m)^(image|volume) '
+        $r.Output | Should Match 'exists next to the repo; images and volumes of repo-1 left alone\.'
+    }
+
     It 'leaves a name match alone whose working_dir lies outside worktree_root' {
         $t = New-AdapterRepo
         (Invoke-Up $t).Exit | Should Be 0
@@ -438,6 +481,7 @@ Describe 'worktree.ps1 Down' {
         $r.Calls | Should Not Match '(?m)^compose '
         $r.Output | Should Match 'Compose: repo-1 matches the package name, but working_dir .*repo-1 lies outside worktree_root; left alone\.'
         $r.Output | Should Match 'no project belongs to this worktree'
+        $r.Calls | Should Not Match '(?m)^(image|volume) '
         Test-Path $t.Worktree | Should Be $false
     }
 
@@ -548,10 +592,10 @@ Describe 'worktree.ps1 Down' {
 }
 
 # CleanupStale with stdout and stderr apart; docker is taken out of PATH unless a stub is given.
-function Invoke-Cleanup($t, $containers = $null, [switch]$Wsl) {
+function Invoke-Cleanup($t, $containers = $null, [switch]$Wsl, [string[]]$Images = @(), [string[]]$Volumes = @()) {
     $saved = $env:PATH
     $stub = $null
-    if ($null -ne $containers) { $stub = New-DockerStub $containers -Wsl:$Wsl; $env:PATH = "$stub;$(Get-PathWithoutDocker)" } else { $env:PATH = Get-PathWithoutDocker }
+    if ($null -ne $containers) { $stub = New-DockerStub $containers -Wsl:$Wsl -Images $Images -Volumes $Volumes; $env:PATH = "$stub;$(Get-PathWithoutDocker)" } else { $env:PATH = Get-PathWithoutDocker }
     try {
         $r = Invoke-Worktree @('-Action', 'CleanupStale', '-RepoRoot', $t.Repo)
     } finally { $env:PATH = $saved }
@@ -967,6 +1011,20 @@ Describe 'worktree.ps1 CleanupStale' {
         $r.Exit | Should Be 0
         $r.Err | Should Match 'Compose skipped: docker not reachable'
         (Find-Entry $r 'compose' '')[0].action | Should Be 'skipped'
+        Test-Path $t.Worktree | Should Be $false
+    }
+
+    It 'reports the images and volumes of a dead lock that it removed' {
+        $t = New-AdapterRepo
+        $session = Start-Session
+        (Invoke-Up $t $session.Id).Exit | Should Be 0
+        Stop-Session $session
+        $r = Invoke-Cleanup $t @() -Images @('repo-1-web:latest') -Volumes @('repo-1_daten')
+        $r.Exit | Should Be 0
+        $removed = @(Find-Entry $r 'compose' 'repo-1' | Where-Object { $_.action -eq 'removed' })
+        $removed.Count | Should Be 2
+        ($removed.reason -join ' ') | Should Match 'images repo-1-web:latest of package 1'
+        ($removed.reason -join ' ') | Should Match 'volumes repo-1_daten of package 1'
         Test-Path $t.Worktree | Should Be $false
     }
 
