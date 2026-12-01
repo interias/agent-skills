@@ -142,7 +142,7 @@ export class Auswertung {
 // narrow on purpose (acceptance, low): a 5xx number or "login" anywhere in a text is no evidence
 const NETZ = /ECONNRESET|ECONNREFUSED|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|socket hang up|fetch failed|network error|Overloaded|API Error: (500|502|503|504|529)\b|connection error/i;
 // #132: the account's usage limit; no failed start, the run waits until the account has room
-const LIMIT = /usage_limit_reached|usage limit reached|hit your (weekly |session |opus |)limit|(5-hour|weekly|session|opus) limit reached/i;
+const LIMIT = /usage_limit_reached|usage limit reached|hit your (5-hour |weekly |session |opus |)limit|(5-hour|weekly|session|opus) limit reached/i;
 // #199: 429, the API throttles the account's requests; another account of the list takes over
 const DROSSEL = /API Error: 429\b|rate_limit_error|429 Too Many Requests/i;
 const MONATE = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
