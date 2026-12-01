@@ -57,6 +57,19 @@ describe('#199: nach einem Limit selbst neu einreihen', () => {
     expect(z.epics['3'].stufe).toBe('fertig');
     expect(texte(z).some((x) => /blockiert/.test(x))).toBe(false);
   }, T);
+
+  it('the 5-hour form of the message and a denial earlier in the turn is a limit, not a missing permission', async () => {
+    const t = aufbau();
+    const buch = drehbuch([
+      lauf(3, [{ text: 'weiter', verweigert: [{ tool_name: 'Bash', tool_use_id: 'x1' }] }, { text: "You've hit your 5-hour limit · resets 1pm (Europe/Berlin)", fehler: true }], 1),
+      lauf(3, [{ text: ende(3, 13) }]),
+    ]);
+    const z = await fahre(t.einstellung(buch, [3], { maxDauerMs: 3000 }), t.welt);
+    expect(fuer(buch.gesehen(), 3)).toHaveLength(1);
+    expect(z.epics['3']).toMatchObject({ stufe: 'laeuft' });
+    expect(z.epics['3'].limitBis).not.toBeNull();
+    expect(texte(z).some((x) => /blockiert/.test(x))).toBe(false);
+  }, T);
 });
 
 describe('#199: 429 wechselt das Konto', () => {
