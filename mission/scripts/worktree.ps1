@@ -176,6 +176,28 @@ function Get-FullPath([string]$path) {
     [IO.Path]::GetFullPath($path).TrimEnd('\', '/')
 }
 
+# The full path with every junction or symlink on the way replaced by its target, the way git
+# records a worktree. A worktree_root reached through a link (C:\Users\me\git -> D:\git) otherwise
+# never matches `git worktree list`, and Down leaves the worktree standing.
+function Resolve-RealPath([string]$path) {
+    $full = Get-FullPath $path
+    $root = [IO.Path]::GetPathRoot($full)
+    $current = $root.TrimEnd('\', '/')
+    foreach ($part in @($full.Substring($root.Length) -split '[\\/]' | Where-Object { $_ })) {
+        $next = "$current\$part"
+        if ((Test-Path -LiteralPath $next) -and (Test-ReparsePoint $next)) {
+            $target = @((Get-Item -LiteralPath $next -Force).Target)[0]
+            if ($target) {
+                $target = $target -replace '^\\\?\?\\', ''
+                if (-not [IO.Path]::IsPathRooted($target)) { $target = Join-Path $current $target }
+                $next = Resolve-RealPath $target
+            }
+        }
+        $current = $next
+    }
+    $current
+}
+
 function Test-ReparsePoint([string]$path) {
     [bool]((Get-Item -LiteralPath $path -Force).Attributes -band [IO.FileAttributes]::ReparsePoint)
 }
@@ -254,7 +276,7 @@ function Get-WorktreeRoot($adapter, [string]$repo) {
     $root = $adapter['worktree_root']
     if (-not $root) { $root = "../$(Split-Path -Leaf $repo)-worktrees" }
     if (-not [IO.Path]::IsPathRooted($root)) { $root = Join-Path $repo $root }
-    Get-FullPath $root
+    Resolve-RealPath $root
 }
 
 function Get-ComposeProjectName([string]$repo, [string]$package) {

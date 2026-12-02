@@ -437,6 +437,25 @@ Describe 'worktree.ps1 Down' {
         }
     }
 
+    It 'removes a worktree whose worktree_root reaches it through a junction (git lists the real path)' {
+        $t = New-TestRepo
+        $root = Split-Path -Parent $t.Repo
+        $alias = Join-Path $TestDrive ([guid]::NewGuid().ToString('N').Substring(0, 8))
+        New-Item -ItemType Junction -Path $alias -Value $root | Out-Null
+        New-Item -ItemType Directory -Path (Join-Path $t.Repo '.claude') | Out-Null
+        Set-Content -Path (Join-Path $t.Repo '.claude\epic.md') -Value ($fullAdapter -replace 'worktree_root: \.\./wt', "worktree_root: $((Join-Path $alias 'wt') -replace '\\', '/')")
+        git -C $t.Repo -c core.autocrlf=false add .claude
+        git -C $t.Repo -c user.name=t -c user.email=t@t commit -q -m adapter
+        (Invoke-Up $t).Exit | Should Be 0
+        $r = Invoke-DownWithPath $t (Get-PathWithoutDocker)
+        $r.Exit | Should Be 0
+        Test-Path $t.Worktree | Should Be $false
+        @(git -C $t.Repo worktree list --porcelain | Where-Object { $_ -like 'worktree *' }).Count | Should Be 1
+        Test-Path (Join-Path $t.Repo '.git\epic-locks\1.json') | Should Be $false
+        Test-Path (Join-Path $t.Repo 'server\node_modules\dep\index.js') | Should Be $true
+        [IO.Directory]::Delete($alias, $false)
+    }
+
     It 'brings down the compose project named <repo>-<nr>' {
         $t = New-AdapterRepo
         (Invoke-Up $t).Exit | Should Be 0
