@@ -1,0 +1,69 @@
+<!doctype html>
+<!-- Source of flotte.png (880 px wide) and flotte-schmal.png (400 px wide), both at twice the resolution in the README. Render: see README.md in this folder. -->
+<meta charset="utf-8">
+<title>Was die Flotte anders macht</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Antonio:wght@500;700&family=Figtree:wght@400;600&display=swap">
+<style>
+  :root {
+    --orange: #ff9c33; --pfirsich: #ffcc99; --lila: #cc99cc; --violett: #9977cc; --blau: #8899ff;
+    --himmel: #99ccff; --gruen: #66cc99; --text: #f2e6d9; --matt: #c9bfb4; --flaeche: #15151f;
+  }
+  html, body { margin: 0; background: #000; color: var(--text); }
+  body { width: 880px; padding: 20px; box-sizing: border-box; font: 17px/1.35 Figtree, system-ui, sans-serif; }
+  .kopf { display: grid; grid-template-columns: 90px 1fr; gap: 8px; align-items: stretch; margin-bottom: 18px; }
+  .ecke { background: var(--orange); border-radius: 40px 0 0 0; min-height: 60px; }
+  .titel { display: flex; align-items: center; gap: 14px; }
+  .titel h1 { margin: 0; font: 700 34px/1 Antonio, sans-serif; letter-spacing: .06em; text-transform: uppercase; color: var(--orange); }
+  .titel .leiste { flex: 1; height: 26px; background: var(--lila); border-radius: 0 13px 13px 0; }
+  .reihe { display: grid; grid-template-columns: 250px 1fr; gap: 10px; }
+  .spalte { background: var(--flaeche); border-radius: 18px; padding: 16px 16px 18px; }
+  h2 { margin: 0 0 12px; font: 700 22px/1 Antonio, sans-serif; letter-spacing: .06em; text-transform: uppercase; }
+  .vorher h2 { color: var(--matt); } .jetzt h2 { color: var(--orange); }
+  .karte { background: #000; border: 3px solid var(--k); border-radius: 14px; padding: 9px 13px; }
+  .karte b { display: block; font: 700 20px Antonio, sans-serif; letter-spacing: .05em; text-transform: uppercase; color: var(--k); }
+  .karte span { color: var(--matt); }
+  .chat { --k: var(--matt); }
+  .alles { margin-top: 10px; display: grid; gap: 6px; }
+  .alles i, .band i { font-style: normal; font: 700 17px Antonio, sans-serif; letter-spacing: .06em; text-transform: uppercase; color: #000; }
+  .alles i { background: #6b655f; padding: 4px 12px; border-radius: 12px; }
+  .eti { font: 700 16px Antonio, sans-serif; letter-spacing: .1em; text-transform: uppercase; color: var(--matt); margin: 0 0 7px; }
+  .band { display: flex; gap: 6px; margin-bottom: 14px; }
+  .band i { flex: 1; text-align: center; background: var(--himmel); padding: 8px 4px; }
+  .band i:first-child { border-radius: 15px 0 0 15px; } .band i:last-child { border-radius: 0 15px 15px 0; }
+  .modelle { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .m { --k: var(--lila); }
+
+  /* narrow version for phones: everything below each other */
+  body.schmal { width: 400px; padding: 12px; font-size: 18px; }
+  .schmal .kopf { grid-template-columns: 18px 1fr; }
+  .schmal .ecke { border-radius: 26px 0 0 0; }
+  .schmal .titel h1 { font-size: 26px; }
+  .schmal .reihe { grid-template-columns: 1fr; }
+  .schmal .band { flex-wrap: wrap; }
+  .schmal .band i { flex: 1 0 30%; border-radius: 15px; }
+  .schmal .modelle { grid-template-columns: 1fr; }
+  .schmal .alles { grid-template-columns: 1fr 1fr; }
+</style>
+<body>
+<div class="kopf"><div class="ecke"></div><div class="titel"><h1>Was die Flotte anders macht</h1><div class="leiste"></div></div></div>
+<div class="reihe">
+  <div class="spalte vorher">
+    <h2>Vorher · ein Chat</h2>
+    <div class="karte chat"><b>Ein Chat</b><span>steuert alles, ein Sprachmodell an jeder Stelle</span></div>
+    <div class="alles"><i>Belegung</i><i>Reihenfolge</i><i>Bremsen</i><i>Andocken</i><i>Aufräumen</i></div>
+  </div>
+  <div class="spalte jetzt">
+    <h2>Jetzt · die Flotte</h2>
+    <p class="eti">Treiber · ein Programm, eine Zustandsmaschine</p>
+    <div class="band"><i>Belegung</i><i>Reihenfolge</i><i>Bremsen</i><i>Andocken</i><i>Aufräumen</i></div>
+    <p class="eti">Sprachmodell nur, wo Urteil gefragt ist</p>
+    <div class="modelle">
+      <div class="karte m"><b>Orchestrator</b><span>schneidet die Mission in Pakete</span></div>
+      <div class="karte m"><b>Ingenieur</b><span>baut ein Paket</span></div>
+      <div class="karte m"><b>Erster Offizier</b><span>prüft es</span></div>
+      <div class="karte m"><b>Admiral</b><span>entscheidet Rückfragen</span></div>
+    </div>
+  </div>
+</div>
+<script>if (location.hash === '#schmal') document.body.classList.add('schmal');</script>
+</body>

@@ -45,47 +45,27 @@ Entscheidung steht danach am Issue und ist bis zum Andocken widerrufbar.
 
 ## Loslegen
 
-1. **Installieren:** wie in [`INSTALL.md`](../INSTALL.md).
-2. **Adapter anlegen:** `.claude/epic.md` im Zielprojekt. Soll die Flotte dort fahren, macht
-   `/flotte-einrichten` das Repository in einem Zug flottentauglich (Adapter, Andockprüfung,
-   Forge, Nachtlauf, Anmeldung an der Brücke); `flotte pruefen <ordner>` meldet, was fehlt. Die Skripte lesen nur das Frontmatter;
-   alle Schlüssel und Standards stehen in [`mission/references/adapter.md`](../mission/references/adapter.md).
-   Fehlt der Adapter, leitet der erste Lauf ab, was geht, fragt den Rest am Vorab-Tor und bietet an,
-   die Datei abzulegen.
+Du brauchst Claude Code, Bun und Docker (Desktop oder in WSL).
 
-   ```yaml
-   ---
-   forge: github
-   push_remote: origin
-   main_branch: main
-   ready_label: ready-for-agent
-   epic_label: epic
-   test_commands:
-     unit: npm test
-   lint_commands:
-     web: npm run lint
-   isolation: none-needed
-   merge: mensch
-   ---
-   ```
+1. **Klonen:** dieses Repository.
+2. **Installieren lassen:** Claude Code im geklonten Ordner öffnen und sagen: „Richte das nach
+   `INSTALL.md` ein.“ Der Agent installiert die Skills und startet die Brücke
+   ([`INSTALL.md`](../INSTALL.md)). PIN, Anmeldung der Konten und Forge machst du selbst; die Brücke
+   führt im Maschinenraum durch.
+3. **Projekt anbinden:** im Projekt `/flotte-einrichten` aufrufen. Eine kurze Fragerunde richtet
+   Adapter (`.claude/epic.md`), Andockprüfung, Forge, Labels und Nachtlauf ein, endet mit einem Pull
+   Request, den du andockst, und meldet das Projekt an der Brücke an („Projekt hinzufügen“, mit
+   Autostart). Ab da fährt die Flotte, was `epic` und `ready-for-agent` trägt; `flotte pruefen <ordner>`
+   meldet, was noch fehlt.
 
-   Erst `isolation: none-needed` (mit Begründung in der Prosa darunter) oder `test_isolation_env`
-   lässt drei Pakete gleichzeitig laufen. Mit `merge: nach_gate` dockt der Treiber nach grüner
-   Andockprüfung an; dafür braucht er `gate_command`.
+**Adapter:** Die Skripte lesen nur das Frontmatter; alle Schlüssel und Standards stehen in
+[`mission/references/adapter.md`](../mission/references/adapter.md). Erst `isolation: none-needed` (mit
+Begründung in der Prosa darunter) oder `test_isolation_env` lässt drei Pakete gleichzeitig laufen. Mit
+`merge: nach_gate` dockt der Treiber nach grüner Andockprüfung an; dafür braucht er `gate_command`.
+Vorrang in der nächsten Belegung gibt das Label `prio/hoch` (Name über `prio_label` änderbar).
 
-   Labels im Repository: `ready-for-agent` (Freigabe), `epic` und für den Flotten-Treiber
-   `prio/hoch` (Vorrang in der nächsten Belegung, Name über `prio_label` änderbar).
-
-3. **Erster Lauf:** eine Mission mit `ready-for-agent` freigeben, in Claude Code im Projekt
-   `/mission #<nr>` aufrufen, am Vorab-Tor antworten, am Ende den Pull Request prüfen und andocken.
-   Danach `/mission-nacharbeit` und nach dem Andocken `/mission-aufraeumen`.
-4. **Flotte fahren:** aus einem Terminal im Projektordner, nicht aus einer Sitzung (Bun nötig):
-
-   ```powershell
-   bun "$HOME\.claude\skills\flotte\src\cli.ts" fahren --konten 1,2 --bruecke http://127.0.0.1:4747
-   ```
-
-   Ohne `--epics` nimmt der Treiber alle freigegebenen Missionen. Das zweite Konto richtet
-   [`arbeitspferd/einrichten.ps1`](../arbeitspferd/README.md) ein, die Brücke startet mit
-   `docker compose up -d` in [`flottenbruecke/`](../flottenbruecke/README.md). Alle Schalter:
-   [`flotte/SKILL.md`](../flotte/SKILL.md).
+**Ohne Flotte:** eine Mission mit `ready-for-agent` freigeben, im Projekt `/mission #<nr>` aufrufen, am
+Vorab-Tor antworten, den Pull Request prüfen und andocken; danach `/mission-nacharbeit` und nach dem
+Andocken `/mission-aufraeumen`. Fehlt der Adapter, leitet der erste Lauf ab, was geht, fragt den Rest am
+Vorab-Tor und bietet an, die Datei abzulegen. Den Treiber von Hand starten und alle Schalter:
+[`flotte/README.md`](../flotte/README.md).

@@ -6,10 +6,27 @@ Flotten-Treiber, führt mehrere solcher Läufe gleichzeitig auf einem oder mehre
 die Flottenbrücke zeigt, was dich braucht, und nimmt deine Antworten an. Angedockt wird nur so, wie
 der Adapter des Projekts es erlaubt.
 
-**Worum es geht:** mehr Durchsatz bei gleicher Qualität und weniger Rauschen für den Menschen. Läufe
-arbeiten selbstständig bis zum Pull Request; der Admiral entscheidet alles, was nicht bei dir liegt, und
-du siehst nur, was dich wirklich braucht. Tests werden gezielt geschnitten statt wiederholt, Modelle nach
-Schwierigkeit gewählt, und jede Regel steht so, dass ein Mensch sie lesen und ein Test sie halten kann.
+**Worum es geht:** Du gibst ein Issue frei und bekommst einen Pull Request; gefragt wirst du nur, wenn
+es dich wirklich braucht.
+
+- **Weniger Rauschen.** Rückfragen beantwortet zuerst der Admiral; bei dir landet nur der Rest, mit Empfehlung.
+- **Mehr Durchsatz.** Mehrere Missionen auf mehreren Konten, je Mission bis zu drei Pakete parallel; Tests
+  gezielt geschnitten, Modelle nach Schwierigkeit gewählt, Bremsen für RAM, Platte und Limits.
+- **Nachvollziehbar.** Jede Entscheidung steht am Issue und ist bis zum Andocken widerrufbar; jede Regel so,
+  dass ein Mensch sie lesen und ein Test sie halten kann.
+- **Sauber bis zum Ende.** Angedockt wird durch dich oder, wo der Adapter es erlaubt, nach grüner
+  Andockprüfung; Worktrees und Branches räumt die Flotte danach ab.
+
+## Was die Flotte anders macht
+
+Den Ablauf steuert kein Chat, sondern ein Programm: der Treiber, im Kern eine Zustandsmaschine; Sprachmodelle arbeiten nur, wo Urteil gefragt ist.
+
+<picture>
+  <source media="(max-width: 600px)" srcset="assets/readme/flotte-schmal.png">
+  <img src="assets/readme/flotte.png" width="880" alt="Was die Flotte anders macht, vorher und jetzt. Vorher: ein Chat steuert alles, ein Sprachmodell an jeder Stelle, auch bei Belegung, Reihenfolge, Bremsen, Andocken und Aufräumen. Jetzt: Der Treiber, ein Programm und eine Zustandsmaschine, übernimmt Belegung, Reihenfolge, Bremsen, Andocken und Aufräumen. Ein Sprachmodell arbeitet nur, wo Urteil gefragt ist: der Orchestrator schneidet die Mission in Pakete, der Ingenieur baut ein Paket, der Erste Offizier prüft es, der Admiral entscheidet Rückfragen.">
+</picture>
+
+Mehr: [`flotte/README.md`](flotte/README.md).
 
 ## Wie eine Mission läuft
 
