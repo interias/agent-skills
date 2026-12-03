@@ -147,13 +147,15 @@ Weitere Befehle, jeder gibt genau ein JSON-Objekt aus:
 5. **Fehler:**
    - Ein Fehlstart wird höchstens zweimal neu gestartet.
    - Bei einem Netzfehler setzt der Treiber höchstens zweimal mit `--resume` fort.
+   - Die Ursache stammt aus dem Ende des Zugs: aus dem letzten Ergebnis, das ein Fehler ist oder Text hat, zuerst aus `api_error_status`, Textmuster nur als Rückfall. Endet der Zug mit einem Fehler, den keine bekannte Klasse erklärt, setzt der Treiber einmal fort, mit Ereignis; beim zweiten Mal blockiert er die Mission (#277).
    - Endet ein Zug ohne Block, fragt der Treiber einmal nach; danach gilt der Lauf als abgebrochen.
    - Nach `--leerlauf-min` ohne Ausgabe beendet er den Zug und setzt ihn einmal fort. Beim zweiten Mal bricht er die Mission ab. Lebt unter dem Lauf ein Kindprozess (eine Andockprüfung, eine Testsuite), gilt die Stille als Arbeit, bis zum Vierfachen von `--leerlauf-min`; das Ereignis nennt den Kindprozess. Wächst ein Protokoll der Andockprüfung der Mission (`.gate/logs/*.log` im Missions- oder Paket-Worktree), ruht die Grenze ganz; sie zählt erst, wenn auch das Log still ist.
-   - `permission_denials` blockieren die Mission, ohne zweiten Versuch, wenn der Zug ohne Block endet. Endet er mit `FLOTTE-FRAGE` oder `FLOTTE-ENDE`, geht der Block vor: Die Ablehnungen sind ein Ereignis und stehen in der Lage jeder Frage des Blocks.
+   - `permission_denials` blockieren die Mission, ohne zweiten Versuch, wenn der Zug ohne Block endet. Endet er mit `FLOTTE-FRAGE` oder `FLOTTE-ENDE`, geht der Block vor: Die Ablehnungen sind ein Ereignis und stehen in der Lage jeder Frage des Blocks. Es zählen nur die Ablehnungen des Zugs, mit dem der Lauf endet; eine Zeitüberschreitung des Hooks ist weder Ablehnung noch Sperre.
    - Ausnahme sind Sperren von `guard.ps1`. Der Treiber gibt den Hook jedem Zug über `--settings` mit, weil der Hook des Skills nach `--resume` nicht mehr gilt. Nach einer Sperre darf der Lauf seinen Weg ändern, wie im Fenster. Blockiert wird die Mission erst in einem dieser Fälle:
-     - Der Zug scheitert an der Sperre.
-     - Dieselbe Regel sperrt ein zweites Mal.
+     - Der Zug, mit dem der Lauf endet, scheitert an einer eigenen Sperre; eine Sperre aus einem früheren Zug zählt dafür nicht.
+     - Dieselbe Regel sperrt ein zweites Mal; gezählt wird über die ganze Mission.
      - In der Mission kommt die dritte Sperre.
+   - Ein Netz- oder Anmeldefehler am Zugende geht wie ein Limit vor Ablehnungen und Sperren desselben Zugs. Die Zeitgrenze des Hooks ist 60 s.
    - Nach jedem toten Lauf räumt `CleanupStale` auf. Es verschont die Worktrees der Missionen, die noch laufen oder warten: Jeder Lauf bekommt `EPIC_LOCK_HOLDER`, eine Datei in `<git common dir>/flotte/halten/`. Der Treiber löscht sie erst, wenn die Mission endet.
 6. **Ende eines Laufs:**
    - Der PR aus `FLOTTE-ENDE` muss offen sein und den Missions-Branch `epic/<nr>-…` als Head haben. Sonst dockt der Treiber ihn nicht an und beobachtet ihn nicht; die Frage, welcher PR zur Mission gehört, geht an den Menschen (Frage 99), und der ganze Lauf wartet.

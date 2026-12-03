@@ -14,7 +14,7 @@ import { anmeldung, konten as kontenBefehl, type KontenWelt } from '../befehle/k
 import { forgeStatus, type ForgeStatus, type ForgeWelt, verknuepfen } from '../befehle/forge.ts';
 import { hinzufuegen as projektHinzufuegen, klonAngebot, offeneSchluessel, type ProjektWelt } from '../befehle/projekt.ts';
 import { type EndeBlock, type FrageBlock, leseBlock, type MenschSchritt, nurBuchstaben, type Option } from '../werkzeuge/bloecke.ts';
-import { beende, beobachte, type LaufErgebnis, limitReset, type Start, starte } from '../werkzeuge/lauf.ts';
+import { beende, beobachte, type LaufErgebnis, limitReset, type Start, starte, zugende } from '../werkzeuge/lauf.ts';
 import { type Bremse, freiGb, messeRam, naechsteBremse, type Ram, SKRIPTE } from '../werkzeuge/ressourcen.ts';
 import { type Bewertung, bewerte, lies as liesVerbrauch, type Schwellen } from '../werkzeuge/verbrauch.ts';
 import { grund as kontoGrund, rangfolge, vorsprung } from './kontowahl.ts';
@@ -296,6 +296,8 @@ export interface FlottenEpic extends EpicZustand {
   klartext?: Klartext | null;
   /** resumes after a silent turn (acceptance finding 13) */
   leerlaeufe?: number;
+  /** #277: tries after a turn that ended in an error no class knows */
+  unbekannt?: number;
   /** rules of guard.ps1 that refused a call of this epic's run, in order (acceptance finding B) */
   sperren?: string[];
   konfliktGemeldet?: boolean;
@@ -512,7 +514,7 @@ export const ANDOCK_MESSUNGEN = 20;
  */
 export function guardArgs(guard: string): string[] {
   const befehl = `powershell -NoProfile -ExecutionPolicy Bypass -File "${guard}" -Profile epic`;
-  return ['--settings', JSON.stringify({ hooks: { PreToolUse: [{ matcher: 'Bash|PowerShell', hooks: [{ type: 'command', command: befehl, timeout: 30, onFailure: 'block' }] }] } })];
+  return ['--settings', JSON.stringify({ hooks: { PreToolUse: [{ matcher: 'Bash|PowerShell', hooks: [{ type: 'command', command: befehl, timeout: 60, onFailure: 'block' }] }] } })];
 }
 
 /** how often the driver reads the child tickets of an epic for the package bar of the bridge */
@@ -1565,6 +1567,32 @@ class Treiber {
     const hookIds = new Set(r.sperren.map((s) => s.id));
     const fremd = r.verweigert.filter((d) => !hookIds.has(String((d as { tool_use_id?: string }).tool_use_id ?? '')));
     const block = leseBlock(r.text);
+    if (r.sperren.length) {
+      // acceptance finding B: guard.ps1 refused a call; the epic counts every refusal of the run, before any return (#277)
+      ep.sperren = [...(ep.sperren ?? []), ...r.sperren.map((s) => s.regel)];
+      this.ereignis(nr, `Hook-Sperre: ${r.sperren.map((s) => s.regel).join('; ')}`);
+    }
+    // #277: an error at the end of the turn no class knows is one more try, before its denials; the same end twice blocks
+    if (r.fehler === 'unbekannt' && !block) {
+      const was = r.text.trim().split('\n')[0].slice(0, 200) || '(kein Text)';
+      if ((ep.unbekannt ?? 0) >= 1) return this.halt(ep, 'blockiert', `Unbekannte Ursache am Zugende, auch nach einem neuen Versuch: ${was}`);
+      ep.unbekannt = (ep.unbekannt ?? 0) + 1;
+      this.ereignis(nr, `Unbekannte Ursache am Zugende, neuer Versuch 1 von 1: ${was}`);
+      return this.wiederAufnehmen(ep, 'Dein Zug endete mit einem Fehler, dessen Ursache die Flotte nicht kennt. Setze an derselben Stelle fort.');
+    }
+    // #277: a login or network error at the end of the turn goes before its denials and refusals, as a limit does
+    if (r.fehler === 'anmeldung') this.abgemeldet.set(resolve(ep.konto ?? ''), this.w.jetzt());
+    if (r.fehler === 'anmeldung') return this.halt(ep, 'blockiert', `Konto ${this.kontoName(ep.konto ?? '')} ist nicht angemeldet. Ein Mensch meldet es an.`);
+    if (r.fehler === 'netz') {
+      if (ep.fortsetzungen < 2 && ep.sitzung) {
+        ep.fortsetzungen++;
+        ep.auftrag = { resume: true, text: this.an(nr, 'Die Verbindung brach ab. Setze an derselben Stelle fort.') };
+        this.ereignis(nr, `Netzfehler, Fortsetzung ${ep.fortsetzungen} von 2`);
+        return;
+      }
+      await this.aufraeumen(nr);
+      return this.halt(ep, 'blockiert', 'Netzfehler nach zwei Fortsetzungen');
+    }
     let vermerk: string | undefined;
     if (fremd.length) {
       const was = fremd.map((d) => (d as { tool_name?: string }).tool_name ?? JSON.stringify(d).slice(0, 80)).join(', ');
@@ -1575,15 +1603,15 @@ class Treiber {
       this.ereignis(nr, `Erlaubnis verweigert: ${was}; der Zug endete mit FLOTTE-${block.art === 'frage' ? 'FRAGE' : 'ENDE'}, nicht blockiert`);
     }
     if (r.sperren.length) {
-      // acceptance finding B: guard.ps1 refused a call. In a window the run reads the reason and
-      // changes its way; so does a run here. Blocked only when the turn fails at it (no block, an
-      // error), when one rule refuses twice in the epic (the run tries again in another form, which
-      // the hook forbids) or at the third refusal of the epic (the run keeps working against the rules).
-      const frueher = ep.sperren ?? [];
-      ep.sperren = [...frueher, ...r.sperren.map((s) => s.regel)];
-      this.ereignis(nr, `Hook-Sperre: ${r.sperren.map((s) => s.regel).join('; ')}`);
-      const doppelt = ep.sperren.find((x, i) => ep.sperren!.indexOf(x) !== i);
-      const grund = doppelt ? `Regel „${doppelt}" sperrte zweimal` : ep.sperren.length >= SPERREN_GRENZE ? `${ep.sperren.length} Hook-Sperren in dieser Mission` : !block || r.fehler ? 'der Zug scheiterte daran' : null;
+      // In a window the run reads the reason and changes its way; so does a run here. Blocked only when
+      // the turn the run ends with fails at a refusal of its own (no block, an error; #277: a refusal of
+      // an earlier turn does not count for that), when one rule refuses twice in the epic (the run tries
+      // again in another form, which the hook forbids) or at the third refusal of the epic.
+      const ende = zugende(r.ergebnisse);
+      const zug = ende ? r.ergebnisse.lastIndexOf(ende) : r.ergebnisse.length;
+      const imZug = r.sperren.filter((s) => s.zug === zug);
+      const doppelt = ep.sperren!.find((x, i) => ep.sperren!.indexOf(x) !== i);
+      const grund = doppelt ? `Regel „${doppelt}" sperrte zweimal` : ep.sperren!.length >= SPERREN_GRENZE ? `${ep.sperren!.length} Hook-Sperren in dieser Mission` : imZug.length && (!block || r.fehler) ? 'der Zug scheiterte daran' : null;
       if (grund) return this.halt(ep, 'blockiert', `Gesperrt durch guard.ps1, ${grund}:\n\n${r.sperren.map((s) => `- ${s.text}`).join('\n')}`);
     }
     if (r.fehler === 'leerlauf') {
@@ -1597,18 +1625,6 @@ class Treiber {
       }
       await this.aufraeumen(nr);
       return this.halt(ep, 'abgebrochen', `Leerlauf: ${Math.round(this.e.leerlaufMs / 60_000)} min ohne Ausgabe`, true);
-    }
-    if (r.fehler === 'anmeldung') this.abgemeldet.set(resolve(ep.konto ?? ''), this.w.jetzt());
-    if (r.fehler === 'anmeldung') return this.halt(ep, 'blockiert', `Konto ${this.kontoName(ep.konto ?? '')} ist nicht angemeldet. Ein Mensch meldet es an.`);
-    if (r.fehler === 'netz') {
-      if (ep.fortsetzungen < 2 && ep.sitzung) {
-        ep.fortsetzungen++;
-        ep.auftrag = { resume: true, text: this.an(nr, 'Die Verbindung brach ab. Setze an derselben Stelle fort.') };
-        this.ereignis(nr, `Netzfehler, Fortsetzung ${ep.fortsetzungen} von 2`);
-        return;
-      }
-      await this.aufraeumen(nr);
-      return this.halt(ep, 'blockiert', 'Netzfehler nach zwei Fortsetzungen');
     }
     if (!block) {
       if (r.fehler) {
@@ -1633,6 +1649,7 @@ class Treiber {
       return this.halt(ep, 'abgebrochen', `Zug ohne Block, auch nach der Nachfrage. Letzter Stand des Laufs:\n\n${r.text.slice(-1500) || '(kein Text)'}`, true);
     }
     ep.nachfragen = 0;
+    ep.unbekannt = 0;
     if (block.art === 'frage') await this.frage(ep, block, vermerk);
     else await this.ende(ep, block);
   }
@@ -2186,7 +2203,7 @@ Dein Schritt bald: ${a.mensch_spaeter}` : text);
 
   /** the counters and the halt of a mission start over */
   zurueckgesetzt(ep: FlottenEpic, notiz: string): void {
-    Object.assign(ep, { neustarts: 0, fortsetzungen: 0, nachfragen: 0, leerlaeufe: 0, sperren: [], mergeVersuche: 0, gateWiederholungen: 0, basisKonflikte: 0, gateAussenWiederholt: false, konfliktGemeldet: false, prBereitGemeldet: false, haltGrund: null, haltUrsache: null, haltZeit: null, kaskade: false, mensch: null, ursache: null, aufgegebenAm: null, notiz });
+    Object.assign(ep, { neustarts: 0, fortsetzungen: 0, nachfragen: 0, leerlaeufe: 0, unbekannt: 0, sperren: [], mergeVersuche: 0, gateWiederholungen: 0, basisKonflikte: 0, gateAussenWiederholt: false, konfliktGemeldet: false, prBereitGemeldet: false, haltGrund: null, haltUrsache: null, haltZeit: null, kaskade: false, mensch: null, ursache: null, aufgegebenAm: null, notiz });
   }
 
   /**

@@ -5,7 +5,7 @@ model: haiku
 effort: low
 tools: Read, Grep, Glob, Bash
 hooks:
-  PreToolUse: [{matcher: "Bash|PowerShell", hooks: [{type: command, command: 'powershell -NoProfile -ExecutionPolicy Bypass -File "$HOME/.claude/skills/mission/scripts/guard.ps1" -Profile kundschafter', timeout: 30, onFailure: block}]}]
+  PreToolUse: [{matcher: "Bash|PowerShell", hooks: [{type: command, command: 'powershell -NoProfile -ExecutionPolicy Bypass -File "$HOME/.claude/skills/mission/scripts/guard.ps1" -Profile kundschafter', timeout: 60, onFailure: block}]}]
 ---
 
 Du bist ein **Kundschafter** in einem Außeneinsatz (`/mission`). Du beantwortest genau eine Frage aus deinem

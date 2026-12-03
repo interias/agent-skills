@@ -128,3 +128,70 @@ describe('#199: blockiert nennt die Ursache', () => {
     expect(t.p.kommentare.some((k) => k.nr === z.logbuch && /Mission #3 blockiert, Ursache anderes/.test(k.text))).toBe(true);
   }, T);
 });
+
+// #277: a cause no class knows is one more try, not a block; the cause comes from the end of the turn
+describe('#277: unbekannte Ursache ist ein neuer Versuch', () => {
+  const unbekannt = { text: 'Etwas ganz Neues ging schief', fehler: true, verweigert: [{ tool_name: 'Bash', tool_use_id: 'x1' }] };
+
+  it('an unknown error at the end of the turn, a denial in it: one more try with an event, no block', async () => {
+    const t = aufbau();
+    const buch = drehbuch([lauf(3, [unbekannt], 1), lauf(3, [{ text: ende(3, 13) }])]);
+    const z = await fahre(t.einstellung(buch, [3]), t.welt);
+    const laeufe = fuer(buch.gesehen(), 3);
+    expect(laeufe).toHaveLength(2);
+    expect(laeufe[1].args).toContain('--resume');
+    expect(texte(z).some((x) => /^#3 Unbekannte Ursache am Zugende, neuer Versuch 1 von 1/.test(x))).toBe(true);
+    expect(z.epics['3'].stufe).toBe('fertig');
+    expect(texte(z).some((x) => /Erlaubnis verweigert/.test(x))).toBe(false);
+  }, T);
+
+  it('a 503 with a denial in the same turn is a network error: continued, not blocked', async () => {
+    const t = aufbau();
+    const buch = drehbuch([lauf(3, [{ text: 'API Error: 503 Service Unavailable', fehler: true, verweigert: [{ tool_name: 'Write', tool_use_id: 'w1' }] }], 1), lauf(3, [{ text: ende(3, 13) }])]);
+    const z = await fahre(t.einstellung(buch, [3]), t.welt);
+    const laeufe = fuer(buch.gesehen(), 3);
+    expect(laeufe).toHaveLength(2);
+    expect(laeufe[1].args).toContain('--resume');
+    expect(texte(z)).toContain('#3 Netzfehler, Fortsetzung 1 von 2');
+    expect(z.epics['3'].stufe).toBe('fertig');
+  }, T);
+
+  it('the same unknown end twice blocks', async () => {
+    const t = aufbau();
+    const buch = drehbuch([lauf(3, [unbekannt], 1), lauf(3, [unbekannt], 1), lauf(3, [{ text: ende(3, 13) }])]);
+    const z = await fahre(t.einstellung(buch, [3], { maxDauerMs: 5000 }), t.welt);
+    expect(fuer(buch.gesehen(), 3)).toHaveLength(2);
+    expect(z.epics['3']).toMatchObject({ stufe: 'blockiert', haltUrsache: 'anderes', haltGrund: expect.stringMatching(/^Unbekannte Ursache am Zugende, auch nach einem neuen Versuch/) });
+  }, T);
+
+  it('denial, then the limit error, then an empty result: limit, no block', async () => {
+    const t = aufbau();
+    const buch = drehbuch([
+      lauf(3, [{ text: 'weiter', verweigert: [{ tool_name: 'Bash', tool_use_id: 'x1' }] }, { text: "You've hit your 5-hour limit · resets 1pm (Europe/Berlin)", fehler: true }, { text: '' }], 1),
+      lauf(3, [{ text: ende(3, 13) }]),
+    ]);
+    const z = await fahre(t.einstellung(buch, [3], { maxDauerMs: 3000 }), t.welt);
+    expect(z.epics['3'].limitBis).not.toBeNull();
+    expect(texte(z).some((x) => /blockiert/.test(x))).toBe(false);
+  }, T);
+
+  it('a denial in an earlier turn does not make a later end without a block a missing permission', async () => {
+    const t = aufbau();
+    const buch = drehbuch([lauf(3, [{ text: 'weiter', verweigert: [{ tool_name: 'Bash', tool_use_id: 'x1' }] }, { text: 'mitten drin' }]), lauf(3, [{ text: ende(3, 13) }])]);
+    const z = await fahre(t.einstellung(buch, [3]), t.welt);
+    expect(texte(z)).toContain('#3 Zug ohne Block, einmal nachgefragt');
+    expect(z.epics['3'].stufe).toBe('fertig');
+  }, T);
+
+  it('a hook timeout is no missing permission', async () => {
+    const t = aufbau();
+    const id = 'toolu_zeit';
+    // the real form of a guard.ps1 timeout (03.12.2026)
+    const text = 'PreToolUse:Bash hook error: [powershell -NoProfile -ExecutionPolicy Bypass -File \"guard.ps1\" -Profile epic]: timed out; blocking because onFailure is "block"';
+    const zeit = { zeile: { type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, is_error: true, content: text }] } } };
+    const buch = drehbuch([lauf(3, [zeit, { text: 'mitten drin', verweigert: [{ tool_name: 'Bash', tool_use_id: id }] }]), lauf(3, [{ text: ende(3, 13) }])]);
+    const z = await fahre(t.einstellung(buch, [3]), t.welt);
+    expect(z.epics['3'].stufe).toBe('fertig');
+    expect(texte(z).some((x) => /Erlaubnis verweigert|Hook-Sperre/.test(x))).toBe(false);
+  }, T);
+});

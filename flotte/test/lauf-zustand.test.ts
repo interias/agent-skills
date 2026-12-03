@@ -3,7 +3,7 @@ import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawn } from 'node:child_process';
-import { starte, laufUmgebung, fehlerart, liesLog } from '../src/werkzeuge/lauf.ts';
+import { Auswertung, starte, laufUmgebung, fehlerart, liesLog } from '../src/werkzeuge/lauf.ts';
 import { lies as liesVerbrauch } from '../src/werkzeuge/verbrauch.ts';
 import { sperren, entsperren, lebt, lies, schreibe, leer, neuesEpic } from '../src/werkzeuge/zustand.ts';
 import { drehbuch, mitAttrappe } from './attrappe.ts';
@@ -88,6 +88,54 @@ describe('lauf', () => {
     expect(fehlerart([{ text: 'API Error: 529 Overloaded', istFehler: true, grund: 'api_error', verweigert: [] }], 1, false, '')).toBe('netz');
     expect(fehlerart([{ text: 'Failed to authenticate: OAuth session expired', istFehler: true, grund: 'api_error', verweigert: [] }], 1, false, '')).toBe('anmeldung');
     expect(fehlerart([{ text: 'ok', istFehler: false, grund: null, verweigert: [] }], 3, false, '')).toBe('exit');
+  });
+
+  describe('#277: die Ursache stammt aus dem Ende des Zugs', () => {
+    const erg = (text: string, o: { istFehler?: boolean; status?: number; verweigert?: unknown[] } = {}) => ({ text, istFehler: o.istFehler ?? false, grund: null, verweigert: o.verweigert ?? [], ...(o.status ? { status: o.status } : {}) });
+    const zeilen = (...z: unknown[]) => {
+      const a = new Auswertung();
+      for (const x of z) a.zeile(JSON.stringify(x));
+      return a.ergebnis(0, false, 0, '');
+    };
+    const ergebnis = (result: string, o: { is_error?: boolean; api_error_status?: number; permission_denials?: unknown[] } = {}) => ({ type: 'result', subtype: 'success', session_id: 's', is_error: false, result, permission_denials: [], ...o });
+    const LIMIT_5H = "You've hit your 5-hour limit · resets 1pm (Europe/Berlin)";
+
+    it('an empty result without error after a limit covers it: the case is a limit', () => {
+      expect(fehlerart([erg('weiter', { verweigert: [{ tool_name: 'Bash' }] }), erg(LIMIT_5H, { istFehler: true, status: 429 }), erg('')], 0, false, '')).toBe('limit');
+      expect(fehlerart([erg('API Error: 429 rate_limit_error', { istFehler: true }), erg('')], 0, false, '')).toBe('drossel');
+    });
+
+    it('denial, then the limit error, then an empty result: limit, and no denial of an earlier turn', () => {
+      const r = zeilen(ergebnis('weiter', { permission_denials: [{ tool_name: 'Bash', tool_use_id: 'x1' }] }), ergebnis(LIMIT_5H, { is_error: true, api_error_status: 429 }), ergebnis(''));
+      expect(r.fehler).toBe('limit');
+      expect(r.verweigert).toEqual([]);
+    });
+
+    it('denials count only from the turn the run ends with', () => {
+      expect(zeilen(ergebnis('weiter', { permission_denials: [{ tool_name: 'Bash', tool_use_id: 'x1' }] }), ergebnis('Zug zwei')).verweigert).toEqual([]);
+      expect(zeilen(ergebnis('eins'), ergebnis('zwei', { permission_denials: [{ tool_name: 'Write', tool_use_id: 'x2' }] })).verweigert).toHaveLength(1);
+    });
+
+    it('reads the structured api_error_status first, the text only as fallback', () => {
+      expect(fehlerart([erg('Neue Meldung, die kein Muster kennt', { istFehler: true, status: 429 })], 1, false, '')).toBe('drossel');
+      expect(fehlerart([erg('Neue Meldung, die kein Muster kennt', { istFehler: true, status: 401 })], 1, false, '')).toBe('anmeldung');
+      expect(fehlerart([erg('Neue Meldung, die kein Muster kennt', { istFehler: true, status: 503 })], 1, false, '')).toBe('netz');
+      expect(zeilen(ergebnis('Neue Meldung, die kein Muster kennt', { is_error: true, api_error_status: 429 })).fehler).toBe('drossel');
+    });
+
+    it('an error at the end of the turn no class knows is unbekannt', () => {
+      expect(fehlerart([erg('Etwas ganz Neues ging schief', { istFehler: true })], 1, false, '')).toBe('unbekannt');
+      expect(fehlerart([erg('Etwas ganz Neues ging schief', { istFehler: true })], 0, false, '')).toBe('unbekannt');
+    });
+
+    it('a hook timeout is neither a hook refusal nor a denied permission', () => {
+      const id = 'toolu_zeit';
+      // the real form of a guard.ps1 timeout (03.12.2026)
+      const text = 'PreToolUse:Bash hook error: [powershell -NoProfile -ExecutionPolicy Bypass -File \"guard.ps1\" -Profile epic]: timed out; blocking because onFailure is "block"';
+      const r = zeilen({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, is_error: true, content: text }] } }, ergebnis('weiter', { permission_denials: [{ tool_name: 'Bash', tool_use_id: id }] }));
+      expect(r.sperren).toEqual([]);
+      expect(r.verweigert).toEqual([]);
+    });
   });
 
   it('collects permission denials (D19)', async () => {

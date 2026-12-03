@@ -2,7 +2,7 @@
 name: mission
 description: Eine Mission aus der Forge auf einem Missions-Branch abarbeiten — Modus tickets (Mission mit Missionszielen) oder spec (ein Issue mit sieben Abschnitten, das der Orchestrator selbst in Pakete zerlegt). Vorab-Tor, bis zu drei Pakete parallel in eigenen Worktrees, Sofort-Andocken jedes abgenommenen Pakets, Ende mit offenem Pull Request auf die Basis.
 hooks:
-  PreToolUse: [{matcher: "Bash|PowerShell", hooks: [{type: command, command: 'powershell -NoProfile -ExecutionPolicy Bypass -File "$HOME/.claude/skills/mission/scripts/guard.ps1" -Profile epic', timeout: 30, onFailure: block}]}]
+  PreToolUse: [{matcher: "Bash|PowerShell", hooks: [{type: command, command: 'powershell -NoProfile -ExecutionPolicy Bypass -File "$HOME/.claude/skills/mission/scripts/guard.ps1" -Profile epic', timeout: 60, onFailure: block}]}]
 ---
 
 # Mission abarbeiten — Host-Orchestrator

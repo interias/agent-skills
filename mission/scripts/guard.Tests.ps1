@@ -402,7 +402,7 @@ Describe 'guard.ps1 frontmatter hooks (stories 3, 5, 6)' {
             $h.Type | Should Be 'command'
             $h.Command | Should Be "powershell -NoProfile -ExecutionPolicy Bypass -File `"$installedGuard`" -Profile $($case.Profile)"
             $h.OnFailure | Should Be 'block'
-            $h.Timeout | Should Be '30'
+            $h.Timeout | Should Be '60'
         }
     }
 
