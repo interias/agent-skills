@@ -104,7 +104,10 @@ export function reviewKennzahlen(laeufe: AgentLauf[], entwischt: Entwischt[], fe
       const k = klasseVon(ls);
       const ingenieure = ls.filter((l) => /ingenieur|implementer/.test(l.rolle));
       const pruefungen = ls.filter((l) => /erster-offizier|reviewer/.test(l.rolle)).sort((a, b) => a.von - b.von);
-      return { paket, epic: ls[0].epic, klasse: k, runden: pruefungen.map((r, i) => ({ runde: i + 1, b: befundeAus(r.bericht), aenderung: ingenieure.some((x) => x.von > r.bis) })) };
+      const nachher = (r: AgentLauf) => ingenieure.some((x) => x.von > r.bis);
+      // the Sicherheitslinse (#276) checks round 1 beside the Erster Offizier: shown apart, no round of its own
+      const linse = ls.filter((l) => /sicherheitslinse/.test(l.rolle)).sort((a, b) => a.von - b.von);
+      return { paket, epic: ls[0].epic, klasse: k, runden: pruefungen.map((r, i) => ({ runde: i + 1, b: befundeAus(r.bericht), aenderung: nachher(r) })), linse: linse.map((r) => ({ b: befundeAus(r.bericht), aenderung: nachher(r) })) };
     })
     .filter((p) => p.runden.length)
     .sort((a, b) => a.paket.localeCompare(b.paket, 'de', { numeric: true }));
@@ -133,6 +136,22 @@ export function reviewKennzahlen(laeufe: AgentLauf[], entwischt: Entwischt[], fe
     k.entwischt[e.stufe]++;
     k.entwischt.summe++;
   }
+  const linse = { pakete: 0, laeufe: 0, ungelesen: 0, muss: 0, sollte: 0, kann: 0, muss_mit_ingenieur_lauf: 0, entwischt: 0 };
+  for (const p of pakete.filter((p) => p.linse.length)) {
+    linse.pakete++;
+    linse.entwischt += imFenster.filter((e) => e.paket === p.paket).length;
+    for (const r of p.linse) {
+      linse.laeufe++;
+      if (!r.b) {
+        linse.ungelesen++;
+        continue;
+      }
+      linse.muss += r.b.muss;
+      linse.sollte += r.b.sollte;
+      linse.kann += r.b.kann;
+      if (r.aenderung) linse.muss_mit_ingenieur_lauf += r.b.muss;
+    }
+  }
   return {
     je_klasse: Object.fromEntries(Object.entries(klassen).map(([k, v]) => [k, { ...v, muss_je_runde: v.runden ? runde(v.muss / v.runden) : null }])),
     je_paket: pakete.map((p) => ({
@@ -140,9 +159,11 @@ export function reviewKennzahlen(laeufe: AgentLauf[], entwischt: Entwischt[], fe
       paket: p.paket,
       klasse: p.klasse,
       runden: p.runden.map((r) => (r.b ? { runde: r.runde, ...r.b, aenderung: r.aenderung } : { runde: r.runde, ungelesen: true })),
+      linse: p.linse.map((r) => (r.b ? { ...r.b, aenderung: r.aenderung } : { ungelesen: true })),
       entwischt: imFenster.filter((e) => e.paket === p.paket).map((e) => ({ stufe: e.stufe, fund: e.fund })),
     })),
+    linse,
     entwischt_ohne_paket: imFenster.filter((e) => e.paket === null || !pakete.some((p) => p.paket === e.paket)).map((e) => ({ paket: e.paket, stufe: e.stufe, fund: e.fund })),
-    methode: 'Befunde = durchnummerierte Zeilen unter Muss, Sollte, Kann im letzten Text des Ersten Offiziers (Bericht mit Urteil-Zeile, sonst ungelesen); Paketklasse = höchste Stufe der Ingenieur-Läufe des Pakets; aenderung = Muss gemeldet und danach lief ein Ingenieur des Pakets (was der Erste Offizier selbst korrigiert, ist nicht sichtbar); entwischt = Zeilen aus entwischt.jsonl neben zustand.json (flotte entwischt), dem Paket der Zeile zugeordnet auch nach dem Einsatz (Nacharbeit, Nachtlauf), ohne bekanntes Paket nur im Zeitfenster und als unbekannt',
+    methode: 'Befunde = durchnummerierte Zeilen unter Muss, Sollte, Kann im letzten Text des Ersten Offiziers (Bericht mit Urteil-Zeile, sonst ungelesen); Paketklasse = höchste Stufe der Ingenieur-Läufe des Pakets; aenderung = Muss gemeldet und danach lief ein Ingenieur des Pakets (was der Erste Offizier selbst korrigiert, ist nicht sichtbar); entwischt = Zeilen aus entwischt.jsonl neben zustand.json (flotte entwischt), dem Paket der Zeile zugeordnet auch nach dem Einsatz (Nacharbeit, Nachtlauf), ohne bekanntes Paket nur im Zeitfenster und als unbekannt; linse = Sicherheitslinse (agents/sicherheitslinse.md, #276) getrennt vom Ersten Offizier, keine eigene Runde: Befunde ihrer Läufe in derselben Form, Muss mit Ingenieur-Lauf danach, entwischte Fehler der Pakete, die sie prüfte',
   };
 }

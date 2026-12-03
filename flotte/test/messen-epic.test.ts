@@ -11,6 +11,7 @@ describe('roles of an epic run', () => {
     expect(rolleAus('ingenieur-urteil-hoch')).toBe('implementer');
     expect(rolleAus('erster-offizier-standard')).toBe('reviewer');
     expect(rolleAus('kundschafter')).toBe('kundschafter');
+    expect(rolleAus('sicherheitslinse')).toBe('sicherheitslinse');
     expect(rolleAus('epic-lauf')).toBe('orchestrator');
     expect(rolleAus('konflikt')).toBe('konflikt');
     expect(rolleAus('general-purpose')).toBe('andere');

@@ -182,9 +182,10 @@ Wer was macht, folgt einer festen Leiter; die Agent-Typen liegen im Skill-Reposi
 | Erster Offizier *mechanisch* und *Standard* | `erster-offizier-standard` | Sonnet, hoch |
 | Erster Offizier *Urteil* | `erster-offizier-urteil` | Opus, mittel |
 | Erster Offizier nach Eskalation aus *Urteil* | `erster-offizier-urteil-hoch` | Opus, hoch |
+| Sicherheitslinse, Runde 1 auf einem Risikopfad (4b) | `sicherheitslinse` | Opus, hoch |
 
 Der Erste Offizier ist nie schwächer als der Ingenieur. **Opus mit hoher Denkstufe gibt es nur als
-letzte Stufe einer Eskalation.** Fehlt ein Agent-Typ in der Sitzung (auch `erster-offizier-urteil-hoch`), startest du
+letzte Stufe einer Eskalation und für die Sicherheitslinse (4b).** Fehlt ein Agent-Typ in der Sitzung (auch `erster-offizier-urteil-hoch`), startest du
 `general-purpose` mit dem `model` aus der Tabelle (die Denkstufe erbt er dann von dir) und sagst das im Plan.
 
 **Paketklasse.** Jedes Paket bekommt beim Schneiden (2a) eine, in allen Modi:
@@ -513,9 +514,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File <skill>/scripts/ram.ps1 -Rep
 
 Ausgabe ist ein JSON-Objekt: `percent_used`, `free_gb`, `total_gb`, `level`. Ab **75 %** belegt
 ist es `warn`, ab **85 %** `hold`, und bei weniger als **4 GB** frei mindestens `warn`; das sind
-die Standards der drei Werte, die der Adapter einstellt (`ram_warn_percent`, `ram_hold_percent`,
-`ram_min_free_gb`, `references/adapter.md`, „Infrastruktur und Verifikation"). „Frei" ist, was Windows sofort vergeben kann — der Wert „Verfügbar" des
-Task-Managers. Der Grund für Prozent mit Boden: `scripts/ram.ps1`, Kopfkommentar.
+die Standards der drei Werte, die der Adapter einstellt (`references/adapter.md`, „Infrastruktur und
+Verifikation"); was „frei“ heißt und warum Prozent mit Boden: `scripts/ram.ps1`, Kopfkommentar.
 
 | `level` | Du tust |
 |---|---|
@@ -527,11 +527,7 @@ Jeder Messwert steht auf der Lauftafel (`references/lauftafel.md`, „RAM-Messun
 Messung fehl (Exit 1), ist das ein Glut-Punkt, und das Paket startet nicht ohne Messwert.
 
 **Unter dem Flotten-Treiber** fragst du bei `hold` nicht selbst: du beendest den Zug mit einem
-Frageblock der Phase `ram` (`flotte/references/bloecke.md`), Optionen
-„warten bis `ok`" (Empfehlung) und „trotz `hold` starten". Die Antwort ist immer `warten`.
-Dann startest du nichts und beendest den Zug ohne Block; du setzt fort, wenn `weiter` kommt (`ok`
-oder eine Freigabe, die nur der Mensch von sich aus gibt), und misst nicht noch einmal. Schlägt die
-Messung fehl, geht derselbe Block hinaus, mit dem Fehlertext statt des Messwerts.
+Frageblock der Phase `ram`; Optionen und was danach gilt: `flotte/references/bloecke.md`, „Meldet ein Lauf `hold`“.
 
 ### Gestufte Verifikation und der Slot (#38)
 
@@ -677,6 +673,10 @@ konkretem Fall und kleinster Korrektur; die Form steht in den Agent-Dateien der 
 `ponytail-review`, [Ponytail](https://github.com/DietrichGebert/ponytail), MIT). **Nur ein
 Muss-Befund löst eine Runde aus.** Sollte und Kann, die er nicht selbst korrigiert hat, gehen als
 offene Punkte in den Kommentar am Ticket (Phase 5, Punkt 4).
+**Sicherheitslinse** (Versuch, #276). Nennt `git -C <worktree> status --porcelain --untracked-files=all -- <risk_paths>`
+eine Datei (Adapter), prüft in Runde 1 neben dem Ersten Offizier die Sicherheitslinse; kein Modell entscheidet
+darüber. Ihr Auftrag: nur Diff-Befehl, neue Dateien, Risikopfade. Ein Muss der Linse ohne roten Test oder
+Reproduktion zählt als Sollte; beide Befundlisten gehen als eine an den Ingenieur, ab Runde 2 prüft nur der Erste Offizier, mit den Muss der Linse im Auftrag.
 
 **Kehrt ein Subagent ohne Bericht zurück** — er „wartet auf eine Benachrichtigung", hat einen
 Befehl in den Hintergrund gelegt oder bricht mitten in der Arbeit ab —, dann steht er: Niemand

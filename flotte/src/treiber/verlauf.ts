@@ -195,6 +195,7 @@ const PAKET = /#(\d+)(?:-p(\d+))?/i;
 export function rolleVon(typ: string, beschreibung = ''): string {
   if (/^ingenieur|implementer/i.test(typ)) return 'Ingenieur';
   if (/^(?:erster-offizier|epic-reviewer)/i.test(typ)) return 'Erster Offizier';
+  if (/^sicherheitslinse/i.test(typ)) return 'Sicherheitslinse';
   if (/kundschafter|explore/i.test(typ)) return 'Kundschafter';
   if (/review/i.test(typ) || /^review|\breviewer\b/i.test(beschreibung)) return 'Prüfer';
   return 'Subagent';
