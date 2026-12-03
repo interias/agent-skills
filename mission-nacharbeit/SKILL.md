@@ -207,6 +207,9 @@ Missions-Branch, bekommt jeder Aufruf `-AdapterFile` (#38, `mission/references/w
 Basis-Branch committen**, auch nicht für einen Einzeiler in einer Textdatei — das Andocken dorthin kann
 deployen.
 
+Ist ein Punkt ein Fehler aus einem Paket der Mission, trag ihn ein: `flotte entwischt <repo> <paket|-> nacharbeit <fund>`
+(`mission/SKILL.md`, 4c); `flotte messen` zählt, was die Ersten Offiziere übersahen.
+
 Nach jeder Änderung, die Code berührt: **den Testbefehl des Projekts fahren** und gegen den in
 Phase 0 gemessenen Stand vergleichen. Auch dann, wenn du nur einen Kommentar geändert hast; eine
 Kommentarzeile im falschen Block ist ein Syntaxfehler wie jeder andere.

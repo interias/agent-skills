@@ -766,6 +766,12 @@ der Läufe samt ihrer Subagenten und gibt je Einsatz unter anderem aus:
   einer Art fällt — Test, Andockprüfung, Diff (`git diff/show/log`), Lesen, übrige Shell. Ein Ergebnis kostet
   einmal das Schreiben in den Cache und danach bei jedem weiteren Modellaufruf das Lesen. Der Anteil
   ist die **Obergrenze** dessen, was eine Maßnahme sparen kann, die diese Ergebnisse kürzt.
+- **`review`:** je Paket und Runde die Befunde des Ersten Offiziers nach Muss, Sollte, Kann (gezählt
+  an den nummerierten Zeilen unter der Gruppe in seinem Bericht) und ob auf ein Muss ein Ingenieur-Lauf
+  folgte; je Paketklasse die Summen und die **entwischten Fehler**, die Volllauf, Abnahme, Nacharbeit
+  oder Nachtlauf später fanden (`flotte entwischt`, Datei `entwischt.jsonl` neben `zustand.json`).
+  Was der Erste Offizier selbst korrigiert, sieht die Messung nicht. Sie soll zeigen, ob ein zweiter
+  Prüfer etwas brächte (#275).
 - **`verlauf`** (unter dem Treiber): Durchlaufzeit je Mission ohne Warten auf dich und die
   Fehlerquote (Rückgabe an den Lauf, blockiert, abgebrochen).
 
