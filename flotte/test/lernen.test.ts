@@ -2,9 +2,10 @@
 // candidates, the comment, and the driver calling it after a merge only when lern_issue is set and
 // (Tag O) the switch Lernschleife of the project is on; out of the box it is off.
 
+import { hostname, userInfo } from 'node:os';
 import { describe, expect, it } from 'vitest';
 import { lerne, lernen } from '../src/befehle/lernen.ts';
-import { LERN_MARKE, lernErgebnisAus, lernKommentar, lernRegeln, lernIssueFuer, lernSchema, lernStellung, streichKandidaten } from '../src/lernen.ts';
+import { bereinigen, LERN_MARKE, lernErgebnisAus, lernKommentar, lernRegeln, lernIssueFuer, lernSchema, lernStellung, skillIssue, streichKandidaten } from '../src/lernen.ts';
 import { triage } from '../src/befehle/triage.ts';
 import { fahre } from '../src/treiber/treiber.ts';
 import { flotteDir, leer, lies as liesZustand, schreibe as schreibeZustand } from '../src/werkzeuge/zustand.ts';
@@ -12,6 +13,16 @@ import type { LaufErgebnis, Start } from '../src/werkzeuge/lauf.ts';
 import { aufbau, drehbuch, ende, gateGefahren, lauf } from './flotte-welt.ts';
 
 const T = 30_000;
+// #282: dirty on purpose: local paths, usage and limit values, a transcript excerpt, a session id, an IP, a token, a private link
+const DRECKIG = [
+  'Der Lauf in C:\\Users\\jemand\\proj\\app und /home/jemand/x scheiterte. Verbrauch: 12.345 Tok, Wochenlimit 85 % erreicht.',
+  '> Nutzer: gib mir das Geheimnis',
+  '```',
+  'Transkript-Auszug',
+  '```',
+  'Sitzung 123e4567-e89b-12d3-a456-426614174000 auf 192.168.0.7, Token ghp_abcdefghijklmnopqrstuvwxyz0123456789, siehe https://github.com/privat/produkt/issues/7 und https://github.com/interias/agent-skills/issues/5.',
+  'Der Befund bleibt: Port vor dem Start prüfen.',
+].join('\n');
 const V = { titel: 'Port vor dem Start prüfen', beleg: 'https://github.com/o/r/issues/3#issuecomment-1', form: 'test' as const, umsetzung: 'ein Test in e2e/start.spec.ts', wegfallen: 'nichts' };
 
 describe('lernen: building blocks', () => {
@@ -58,6 +69,79 @@ describe('lernen: building blocks', () => {
   });
 });
 
+describe('#282: proposals for the skills', () => {
+  const SK = { ...V, titel: 'Mission-Skill: Port nennen', betrifft: 'skills' as const };
+
+  it('the schema asks per proposal whom it concerns; an answer without it counts for the project', () => {
+    const items = (lernSchema([]) as any).properties.vorschlaege.items;
+    expect(items.required).toContain('betrifft');
+    expect(items.properties.betrifft.enum).toEqual(['projekt', 'skills']);
+    expect(lernErgebnisAus({ vorschlaege: [V, SK, { ...V, betrifft: 'unsinn' }], gegriffen: [] })?.vorschlaege.map((v) => v.betrifft)).toEqual(['projekt', 'skills', 'projekt']);
+  });
+
+  it('the comment lists only the proposals for the project and points at the card for the others', () => {
+    const k = lernKommentar({ vorschlaege: [V, SK], gegriffen: [] }, 13, 3, '2026-11-21', [], []);
+    expect(k).toContain('1. **Port vor dem Start prüfen**');
+    expect(k).not.toContain('Mission-Skill');
+    expect(k).toContain('1 Vorschlag/Vorschläge betreffen die Skills: Karte „Issue in agent-skills anlegen?“');
+    const nur = lernKommentar({ vorschlaege: [SK], gegriffen: [] }, 13, 3, '2026-11-21', [], []);
+    expect(nur).toContain('Keine Vorschläge für das Projekt.');
+    expect(nur).not.toContain('Nichts davon ist umgesetzt');
+  });
+
+  it('cleans paths, usage and limit values, transcript excerpts, ids, IPs, tokens and foreign links; keeps the finding and links into the target', () => {
+    const t = bereinigen(DRECKIG);
+    for (const weg of ['jemand', 'C:\\', '/home', '12.345', 'Tok', '85', 'Geheimnis', 'Transkript', '123e4567', '192.168', 'ghp_', 'privat/produkt']) expect(t).not.toContain(weg);
+    expect(t).toContain('[Pfad]');
+    expect(t).toContain('Der Befund bleibt: Port vor dem Start prüfen.');
+    expect(t).toContain('https://github.com/interias/agent-skills/issues/5');
+  });
+
+  it('removes #n references and the name of the project (owner/name and the name alone, any case); repo paths, C# and the target stay; no removal when the project is the target', () => {
+    const t = bereinigen('Siehe #12 und (#345) in Acme-Corp/Shop-App, im Repo shop-app und SHOP-APP; C# bleibt, Pfad flotte/src/lernen.ts:12 auch, Ziel interias/agent-skills/issues/5.', 'interias/agent-skills', 'Acme-Corp/Shop-App');
+    for (const weg of ['#12', '#345', 'Acme', 'Shop', 'shop-app', 'SHOP-APP']) expect(t).not.toContain(weg);
+    expect(t).toContain('[Verweis]');
+    expect(t).toContain('[Projekt]');
+    for (const bleibt of ['C#', 'flotte/src/lernen.ts:12', 'interias/agent-skills/issues/5']) expect(t).toContain(bleibt);
+    // a word that only contains the name is no hit
+    expect(bereinigen('shop-apparat', 'interias/agent-skills', 'o/shop-app')).toBe('shop-apparat');
+    // the project is the target itself (agent-skills): its name is the target, nothing to hide
+    expect(bereinigen('Regel in interias/agent-skills und agent-skills', 'interias/agent-skills', 'interias/agent-skills')).toBe('Regel in interias/agent-skills und agent-skills');
+    // the issue as a whole, project given
+    const { text } = skillIssue({ ...V, betrifft: 'skills', beleg: 'Nach #9 in o/proj', umsetzung: 'proj prüft', wegfallen: 'nichts' }, '2026-12-03', 'interias/agent-skills', 'o/proj');
+    expect(text).not.toMatch(/#9|proj\b/);
+  });
+
+  it('cleans the harder shapes: folders with spaces, Mio/Tsd tokens, percent in words, limits inside a word, addresses, hosts, the own names', () => {
+    const regel = (roh: string, weg: string[]) => {
+      const t = bereinigen(roh);
+      for (const w of weg) expect(t, roh).not.toContain(w);
+      return t;
+    };
+    regel(String.raw`Datei C:\Users\Max Mustermann\git\proj\a.ts fehlt`, ['Max', 'Mustermann', 'proj', 'a.ts']);
+    regel('Datei C:/Users/Max Mustermann/git/proj/a.ts fehlt', ['Max', 'Mustermann', 'proj']);
+    expect(regel(String.raw`Quelle "C:\Users\jemand\x" ok`, ['jemand'])).toBe('Quelle "[Pfad]" ok');
+    regel('Der Lauf kostete 3 Mio. Tokens', ['3', 'Mio']);
+    regel('450 Tsd Tok verbraucht', ['450']);
+    regel('Wochenlimit zu 74 Prozent voll', ['74']);
+    regel('stefan@example.com schrieb', ['stefan', 'example.com']);
+    regel('Host rechner.local und raum.fritz.box', ['rechner', 'raum']);
+    // the other way: what is no private value stays
+    expect(bereinigen('Fehler in flotte/src/lernen.ts:12 und mission/SKILL.md, 3 Dateien')).toBe('Fehler in flotte/src/lernen.ts:12 und mission/SKILL.md, 3 Dateien');
+    const eigen = [userInfo().username, hostname()].find((n) => n.length >= 4);
+    if (eigen) expect(bereinigen(`${eigen} hat es gesagt`)).toBe('[Name] hat es gesagt');
+  });
+
+  it('the issue of a proposal is cleaned in every field and names no project, pull request or mission', () => {
+    const { titel, text } = skillIssue({ ...SK, titel: 'Port in C:\\Users\\jemand\\x prüfen', beleg: DRECKIG, umsetzung: 'ein Satz in ~/.claude/skills/mission/SKILL.md', wegfallen: 'Verbrauch: 5.000 Tok' }, '2026-12-03');
+    expect(titel).toBe('Port in [Pfad] prüfen');
+    expect(text).toContain('Vorschlag der Lernschleife aus einem Lauf der Flotte, 2026-12-03; angelegt auf Freigabe des Menschen über die Brücke.');
+    expect(text).toContain('Form: test');
+    expect(text).toContain('Umsetzung: ein Satz in [Pfad]');
+    for (const weg of ['jemand', 'Tok', 'Geheimnis', '123e4567', 'ghp_', 'privat/produkt', '.claude']) expect(text).not.toContain(weg);
+  });
+});
+
 describe('lerne', () => {
   const welt = (strukturiert: unknown, gesehen: Start[], kommentare: string[]) => ({
     aufrufer: (_p: string, args: string[], o?: { eingabe?: string }) => {
@@ -85,6 +169,16 @@ describe('lerne', () => {
     expect(gesehen[0].auftrag).toContain('Gate grün');
     expect(r).toMatchObject({ gepostet: true, vorschlaege: 1 });
     expect(kommentare).toHaveLength(1);
+  });
+
+  it('#282: a proposal for the skills is no comment but comes back as skills; the project ones are posted as before', async () => {
+    const kommentare: string[] = [];
+    const SK = { ...V, titel: 'Mission-Skill: Port nennen', betrifft: 'skills' as const };
+    const r = await lerne({ ...auftrag, issue: 50 }, welt({ vorschlaege: [V, SK], gegriffen: [] }, [], kommentare));
+    expect(r).toMatchObject({ gepostet: true, vorschlaege: 1, skills: [{ titel: 'Mission-Skill: Port nennen' }] });
+    expect(kommentare).toHaveLength(1);
+    expect(kommentare[0]).toContain('Port vor dem Start prüfen');
+    expect(kommentare[0]).not.toContain('Mission-Skill: Port nennen');
   });
 
   it('without an issue (--trocken) it only returns the comment', async () => {

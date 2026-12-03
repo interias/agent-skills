@@ -57,7 +57,12 @@ Grenzen selbst und lehnt einen ungültigen Wert mit einem Ereignis ab.
   Einschalten (Maschinenraum, Schalter an der Projektkarte, mit PIN, oder `--lernschleife an`) geht nur, wenn der
   Adapter `lern_issue` nennt; `lern_issue` sagt nur, wohin die Vorschläge gehen. Übergang: Ein Treiber, der schon
   vor dem Schalter lief und dessen Adapter `lern_issue` nennt, übernimmt einmalig „an“ (Ereignis `Lernschleife bleibt
-  an: …`). Nichts geht an ein anderes Repository als das des Projekts.
+  an: …`). Nichts geht von selbst an ein anderes Repository als das des Projekts: Jeder Vorschlag sagt, ob er das
+  Projekt oder die Skills betrifft (#282). Der für das Projekt wird ein Kommentar am `lern_issue`; der für die Skills
+  wird eine Karte „Issue in agent-skills anlegen?“ auf der Brücke (gelb, nicht gezählt, ohne Push), und erst dein Klick
+  legt das Issue an, mit bereinigtem Text (keine Pfade, keine Verbrauchswerte, keine Transkriptauszüge, keine fremden
+  Links) und dem Label `needs-triage`. Ziel ist der Adapterschlüssel `skills_repo`, ab Werk `interias/agent-skills`.
+  „Verwerfen“ nimmt die Karte ohne Issue weg; `flotte lernen` gibt diese Vorschläge als `skills` aus.
 - **Nicht einstellbar:** die Andock-Regel des Adapters, Rechte, Geheimnisse. Ein Update ist keine
   Einstellung, sondern die Handlung „Einspielen“ (unten, „Anhalten und neu starten“).
 

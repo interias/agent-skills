@@ -2,11 +2,12 @@
 // The learning loop after a merged epic (src/lernen.ts). The driver calls lerne() after each merge
 // when its switch Lernschleife is on (Tag O, needs lern_issue); /mission-aufraeumen calls the command by
 // hand, which also runs only with the switch on (else `aus` says why, no model is called). Prints one JSON
-// object: the comment, whether it was posted, the proposals and the tokens of the call.
+// object: the comment, whether it was posted, the proposals and the tokens of the call. #282: the proposals
+// for the skills (`skills`) are not in the comment; the driver turns them into cards of the bridge.
 
 import { resolve } from 'node:path';
 import { aufrufen, type Aufrufer } from '../aufruf.ts';
-import { LERN_AUS, lernAuftrag, lernBeleg, lernIssueFuer, lernErgebnisAus, lernKommentar, lernKommentare, lernRegeln, lernSchema, regelTexte, streichKandidaten } from '../lernen.ts';
+import { LERN_AUS, lernAuftrag, lernBeleg, lernIssueFuer, lernErgebnisAus, lernKommentar, lernKommentare, lernRegeln, lernSchema, regelTexte, streichKandidaten, type Vorschlag } from '../lernen.ts';
 import { forgeRepoFuer, zugriffFuer } from '../forge/zugriff.ts';
 import { forgeAus } from '../treiber/treiber.ts';
 import { adapterAus } from '../werkzeuge/belegung.ts';
@@ -53,7 +54,7 @@ export async function lerne(o: LernAuftrag, w: LernWelt) {
     log: o.log ?? null,
   });
   const ergebnis = lernErgebnisAus(r.strukturiert);
-  if (!ergebnis) return { gepostet: false, issue: o.issue, kommentar: null, fehler: `keine Antwort im Schema (${r.fehler ?? `Exit ${r.code}`})`, sitzung: r.sitzung, dauer_s: Math.round(r.dauerMs / 1000) };
+  if (!ergebnis) return { gepostet: false, issue: o.issue, kommentar: null, skills: [] as Vorschlag[], fehler: `keine Antwort im Schema (${r.fehler ?? `Exit ${r.code}`})`, sitzung: r.sitzung, dauer_s: Math.round(r.dauerMs / 1000) };
   const kommentar = lernKommentar(ergebnis, o.pr, o.epic, w.heute(), ids, streichen);
   let gepostet = false;
   if (o.issue !== null) {
@@ -64,7 +65,9 @@ export async function lerne(o: LernAuftrag, w: LernWelt) {
       // not posted: the result says so
     }
   }
-  return { gepostet, issue: o.issue, kommentar, vorschlaege: ergebnis.vorschlaege.length, streichen, regeln: ids, sitzung: r.sitzung, dauer_s: Math.round(r.dauerMs / 1000) };
+  // #282: the proposals for the skills are no comment but cards on the bridge (the driver makes them)
+  const skills = ergebnis.vorschlaege.filter((v) => v.betrifft === 'skills');
+  return { gepostet, issue: o.issue, kommentar, vorschlaege: ergebnis.vorschlaege.length - skills.length, skills, streichen, regeln: ids, sitzung: r.sitzung, dauer_s: Math.round(r.dauerMs / 1000) };
 }
 
 function wert(argv: string[], name: string): string | undefined {

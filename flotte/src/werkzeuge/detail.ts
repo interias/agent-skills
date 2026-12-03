@@ -50,7 +50,7 @@ export interface PaketDetail {
 }
 
 // transcripts before the Sprachraum (ADR-0003) carry the old agent names
-const REVIEWER = /^(?:erster-offizier|epic-reviewer)-(standard|urteil)$/;
+const REVIEWER = /^(?:erster-offizier|epic-reviewer)-(standard|urteil)(?:-hoch)?$/;
 const AGENT = new Set(['Agent', 'Task']);
 const SHELL = new Set(['Bash', 'PowerShell']);
 /** the package in a description: a child `#588`, a spec package `#45-p2` */
