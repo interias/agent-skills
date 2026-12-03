@@ -25,7 +25,7 @@ exit 7
         $h = ($r.settings | ConvertFrom-Json).hooks.PreToolUse[0]
         $h.matcher | Should Be 'Bash|PowerShell'
         $h.hooks[0].onFailure | Should Be 'block'
-        $h.hooks[0].timeout | Should Be 30
+        $h.hooks[0].timeout | Should Be 60
         $h.hooks[0].command | Should Match ([regex]::Escape((Join-Path $PSScriptRoot 'guard.ps1')) + '" -Profile epic$')
     }
 
@@ -55,7 +55,7 @@ exit 7
 
     It 'gives the same hook as the fleet driver' {
         $treiber = Get-Content -LiteralPath (Join-Path $PSScriptRoot '..\..\flotte\src\treiber\treiber.ts') -Raw
-        $treiber | Should Match "matcher: 'Bash\|PowerShell', hooks: \[\{ type: 'command', command: befehl, timeout: 30, onFailure: 'block' \}\]"
+        $treiber | Should Match "matcher: 'Bash\|PowerShell', hooks: \[\{ type: 'command', command: befehl, timeout: 60, onFailure: 'block' \}\]"
         $treiber | Should Match ([regex]::Escape('-Profile epic`'))
     }
 

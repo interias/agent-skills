@@ -10,7 +10,7 @@
     session continued by hand: it writes the settings to a temporary file (a JSON argument would
     lose its quotes in Windows PowerShell), starts claude in this terminal and removes the file
     when claude ends. The hook is the one of the driver: PreToolUse on Bash|PowerShell,
-    `guard.ps1 -Profile epic`, timeout 30, onFailure block.
+    `guard.ps1 -Profile epic`, timeout 60, onFailure block.
 
     Exit code: the one of claude; 1 when guard.ps1 is missing.
 
@@ -53,7 +53,7 @@ $settings = [ordered]@{
     hooks = [ordered]@{
         PreToolUse = @([ordered]@{
                 matcher = 'Bash|PowerShell'
-                hooks   = @([ordered]@{ type = 'command'; command = "powershell -NoProfile -ExecutionPolicy Bypass -File `"$guardPath`" -Profile epic"; timeout = 30; onFailure = 'block' })
+                hooks   = @([ordered]@{ type = 'command'; command = "powershell -NoProfile -ExecutionPolicy Bypass -File `"$guardPath`" -Profile epic"; timeout = 60; onFailure = 'block' })
             })
     }
 }

@@ -19,6 +19,8 @@ export interface Ergebnis {
   istFehler: boolean;
   grund: string | null;
   verweigert: unknown[];
+  /** #277: api_error_status of the result, the structured field read before the text */
+  status?: number | null;
 }
 
 /** a PreToolUse hook (guard.ps1) refused a tool call; the run saw the reason and can change its way */
@@ -27,16 +29,20 @@ export interface HookSperre {
   /** "Skill mission, Regel 1" from guard.ps1's text, else the start of the text */
   regel: string;
   text: string;
+  /** #277: the turn it fell in, the index of that turn's result */
+  zug: number;
 }
 
 const HOOK = /^(?:Error: )?PreToolUse:\w+ hook error:\s*/;
+// #277: the hook itself ran out of time (guard.ps1 under load, onFailure "block"): no rule refused the call
+const HOOK_ZEIT = /timed out/i;
 
 export function hookRegel(text: string): string {
   const t = text.replace(HOOK, '');
   return /Gesperrt durch Hook \(([^:)]+)/.exec(t)?.[1].trim() ?? t.slice(0, 80);
 }
 
-export type Fehlerart = 'netz' | 'anmeldung' | 'limit' | 'drossel' | 'leerlauf' | 'werkzeuge' | 'kein_ergebnis' | 'exit' | 'abbruch' | null;
+export type Fehlerart = 'netz' | 'anmeldung' | 'limit' | 'drossel' | 'leerlauf' | 'werkzeuge' | 'kein_ergebnis' | 'exit' | 'abbruch' | 'unbekannt' | null;
 
 /** the first line, cut between two words with a mark, never inside one */
 const kurz = (s: unknown, n = 100) => {
@@ -102,6 +108,8 @@ export class Auswertung {
   schritt: string | null = null;
   /** #167: the file accesses of the run (each Read, Grep, Glob of an assistant message, a subagent's too) */
   zugriffe = 0;
+  /** #277: tool calls whose hook timed out; their denials are no missing permission */
+  hookZeit = new Set<string>();
   zeile(roh: string, jetzt = Date.now()): void {
     let d: any;
     try {
@@ -119,7 +127,8 @@ export class Auswertung {
       for (const c of d.message.content) {
         if (c?.type !== 'tool_result' || !c.is_error) continue;
         const text = typeof c.content === 'string' ? c.content : Array.isArray(c.content) ? c.content.map((x: any) => x?.text ?? '').join('') : '';
-        if (HOOK.test(text)) this.sperren.push({ id: String(c.tool_use_id ?? ''), regel: hookRegel(text), text: text.replace(HOOK, '').slice(0, 300) });
+        if (HOOK.test(text) && HOOK_ZEIT.test(text) && !/Gesperrt durch Hook/.test(text)) this.hookZeit.add(String(c.tool_use_id ?? ''));
+        else if (HOOK.test(text)) this.sperren.push({ id: String(c.tool_use_id ?? ''), regel: hookRegel(text), text: text.replace(HOOK, '').slice(0, 300), zug: this.ergebnisse.length });
       }
     }
     if (d?.type === 'result') {
@@ -129,12 +138,14 @@ export class Auswertung {
         istFehler: Boolean(d.is_error),
         grund: d.terminal_reason ?? d.subtype ?? null,
         verweigert: Array.isArray(d.permission_denials) ? d.permission_denials : [],
+        status: typeof d.api_error_status === 'number' ? d.api_error_status : null,
       });
     }
   }
   ergebnis(code: number | null, leerlauf: boolean, dauerMs: number, stderr: string): LaufErgebnis {
     const text = [...this.ergebnisse].reverse().find((e) => e.text.trim())?.text ?? '';
-    const verweigert = this.ergebnisse.flatMap((e) => e.verweigert);
+    // #277: only the turn the run ends with; a hook timeout refused nothing
+    const verweigert = (zugende(this.ergebnisse)?.verweigert ?? []).filter((d) => !this.hookZeit.has(String((d as { tool_use_id?: string })?.tool_use_id ?? '')));
     return { sitzung: this.sitzung, code, leerlauf, ergebnisse: this.ergebnisse, text, verweigert, sperren: this.sperren, verbrauch: this.verbrauch, strukturiert: this.strukturiert, modell: this.modell, fehler: fehlerart(this.ergebnisse, code, leerlauf, stderr), dauerMs, stderr: stderr.slice(-2000), zugriffe: this.zugriffe };
   }
 }
@@ -176,15 +187,30 @@ export function limitReset(text: string, jetzt: number): number | null {
 }
 const ANMELDUNG = /Failed to authenticate|OAuth (token|session) (has )?expired|not logged in|Please run \/login|Invalid API key|authentication_error/i;
 
+/**
+ * #277: the result the turn ends with: the last one that is an error or says something. An empty one
+ * without error after it (a background notification that came after a limit) covers nothing.
+ */
+export function zugende(ergebnisse: Ergebnis[]): Ergebnis | undefined {
+  return [...ergebnisse].reverse().find((e) => e.istFehler || e.text.trim()) ?? ergebnisse[ergebnisse.length - 1];
+}
+
 export function fehlerart(ergebnisse: Ergebnis[], code: number | null, leerlauf: boolean, stderr: string): Fehlerart {
   if (leerlauf) return 'leerlauf';
-  const letzte = ergebnisse[ergebnisse.length - 1];
+  const letzte = zugende(ergebnisse);
   const fehlerText = [letzte?.istFehler ? letzte.text : '', letzte?.grund === 'api_error' ? 'api_error' : '', stderr].join(' ');
+  // #277: the structured field first, the text patterns only as fallback
+  const status = letzte?.istFehler ? letzte.status : null;
+  if (status === 429) return LIMIT.test(fehlerText) ? 'limit' : 'drossel';
+  if (status === 401) return 'anmeldung';
+  if (status && status >= 500) return 'netz';
   if (LIMIT.test(fehlerText) && (letzte?.istFehler || code !== 0)) return 'limit';
   if (DROSSEL.test(fehlerText) && (letzte?.istFehler || code !== 0)) return 'drossel';
   if (ANMELDUNG.test(fehlerText) && (letzte?.istFehler || code !== 0)) return 'anmeldung';
   if ((letzte?.istFehler || code !== 0) && NETZ.test(fehlerText)) return 'netz';
   if (!ergebnisse.length) return 'kein_ergebnis';
+  // #277: the turn ended in an error no class knows: one more try, not a block
+  if (letzte?.istFehler) return 'unbekannt';
   if (code !== 0) return 'exit';
   return null;
 }
