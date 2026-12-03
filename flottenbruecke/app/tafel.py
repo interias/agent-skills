@@ -22,7 +22,8 @@ from .modelle import ABFRAGE_MAX, ABFRAGE_MIN, CHAT_STANDARD_MODELL, HANDLUNG_GR
 
 HERKUNFT = 'Mensch über die Brücke'
 HALT = ('blockiert', 'abgebrochen')
-FERTIG = ('gemergt', 'fertig')
+# docked: no run, no backlog; rest_offen (#272) shows its Reste on its own (a driver sends fertig with rest)
+FERTIG = ('gemergt', 'fertig', 'rest_offen')
 # the order of the open epics on the Sternenkarte: what holds the person first, then what runs, then the backlog
 # #51: a package that runs longer than LANG_FAKTOR times the median of the project's finished packages, from LANG_AB of them
 LANG_FAKTOR = 1.5
@@ -53,6 +54,12 @@ def zeit(text: str | None) -> datetime | None:
 def pr_pfad(url: str) -> str:
     """GitHub shows a pull request under /pull/<nr>, Gitea under /pulls/<nr>."""
     return 'pull' if url.startswith('https://github.com/') else 'pulls'
+
+
+def _rest(r: dict, url: str | None, jetzt: datetime) -> dict:
+    """#272: a Rest of a docked mission with its labels, since when and its age in seconds (None without a time)."""
+    seit = zeit(r.get('seit'))
+    return {'nr': r['nr'], 'labels': r.get('labels', []), 'seit': r.get('seit'), 'alterS': int((jetzt - seit).total_seconds()) if seit else None, 'issueUrl': f"{url}/issues/{r['nr']}" if url else None}
 
 
 def _lage(lage: dict | None, url: str | None) -> dict | None:
@@ -284,7 +291,7 @@ def tafel(projekte: list[dict], stufen_seit: dict, antworten: list[dict], jetzt:
     handlungen = handlungen or []
     werft = werft or []
     zu_antwort = {(a['forge'], a['epic'], a['nr'], a['seit']): a for a in antworten}
-    braucht, laeufe, schlange_karten, bereit, erledigt, ereignisse = [], [], [], [], [], []
+    braucht, laeufe, schlange_karten, bereit, erledigt, ereignisse, rest = [], [], [], [], [], [], []
     # #243: the person's steps the admiral announced, and what the fleet repairs itself (yellow, never an alarm)
     bald, selbst = [], []
     liste, rechner, konten, lager = [], {}, {}, []
@@ -474,6 +481,16 @@ def tafel(projekte: list[dict], stufen_seit: dict, antworten: list[dict], jetzt:
                     'erledigt': _handlung(offen_erl.get((ep.get('ursache') or {}).get('schluessel'))),
                 })
                 continue
+            # #272: docked with open Missionsziele: not done, the Reste stay visible with label and age
+            if ep.get('rest') or stufe == 'rest_offen':
+                rest.append({
+                    **basis(nr),
+                    'id': f'rest:{forge}#{nr}',
+                    'nr': nr,
+                    'pr': ep.get('pr'),
+                    'prUrl': karte['prUrl'],
+                    'reste': [_rest(r, url, jetzt) for r in ep.get('rest', [])],
+                })
             if stufe in FERTIG:
                 t = zeit(ep.get('gemergtAm')) or seit_stufe
                 if t and t >= heute:
@@ -640,7 +657,7 @@ def tafel(projekte: list[dict], stufen_seit: dict, antworten: list[dict], jetzt:
         'konten': sorted(({**k, 'missionen': sorted(missionen_je[k['konto']], key=lambda m: -((m.get('woche') or {}).get('summe') or 0)) or None} for k in konten.values()), key=lambda k: k['konto']),
         'braucht': braucht,
         'bald': sorted(bald, key=lambda s: s['zeit']),
-        'unterwegs': {'laeufe': laeufe, 'schlange': schlange_karten, 'bereit': bereit, 'selbst': selbst},
+        'unterwegs': {'laeufe': laeufe, 'schlange': schlange_karten, 'bereit': bereit, 'selbst': selbst, 'rest': rest},
         'erledigt': erledigt,
         'ereignisse': ereignisse[:40],
         # Holodeck (#44): name and forge are checked on receipt, the page opens url in its sealed frame

@@ -231,6 +231,9 @@ Der Teil, der am leichtesten ausfällt, weil sich der Punkt nach dem Commit erle
   geschlossen ist, verliert `status/blockiert`. Ein Missionsziel, das nach dem Andocken des Pull Requests
   offen bleibt (etwa weil `Closes` scheiterte und es noch nicht von Hand zu ist),
   verliert `status/in-arbeit`. Ein Punkt, der zum Ticket wird, ändert am alten Ticket nichts.
+  Unter dem Treiber geschieht das beim Andocken von selbst: Jedes Missionsziel verliert `status/in-arbeit`,
+  ein offen gebliebenes (ein Rest) auch das Freigabelabel; die Mission steht dann auf „Rest offen“, und
+  erst ein Rest mit neuem Freigabelabel startet sie neu.
 - **Neu angelegte Issues** — falls die Entscheidung welche verlangt hat — tragen das
   Triage-Label des Projekts (`needs-triage`), **nie** das Freigabe-Label, und im Body: der Fund,
   woher er kommt (Lauf, Ticket, Erster Offizier), was daran noch zu entscheiden ist, und die

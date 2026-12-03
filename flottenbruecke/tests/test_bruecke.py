@@ -665,3 +665,32 @@ def test_huelle_und_bereiche_werden_mit_inhaltsstand_ausgeliefert(client):
     reihe = [html.index(f'/static/{n}?v=') for n in ['huelle.js'] + [f'bereiche/{b}.js' for b in BEREICHE[1:]] + ['schiffsliste.js', 'app.js']]
     assert reihe == sorted(reihe)
     assert not re.search(r'/static/[\w/.-]+\.(?:css|js)"', html)
+
+
+def test_rest_offen_bleibt_sichtbar_mit_label_und_alter(client, bericht):
+    """#272: the driver sends a docked mission with Reste as fertig with its list rest; FERTIG does not hide it."""
+    bericht['epics'][5]['rest'] = [{'nr': 51, 'labels': ['status/haengt'], 'seit': '2026-11-20T13:31:10Z'}, {'nr': 52, 'labels': [], 'seit': None}]
+    assert client.post('/api/bericht', json=bericht).status_code == 200
+    t = tafel(client)
+    (r,) = t['unterwegs']['rest']
+    assert (r['nr'], r['pr'], r['prUrl']) == (35, 43, 'https://github.com/interias/flotte-probe/pull/43')
+    assert r['reste'] == [
+        {'nr': 51, 'labels': ['status/haengt'], 'seit': '2026-11-20T13:31:10Z', 'alterS': 3600, 'issueUrl': 'https://github.com/interias/flotte-probe/issues/51'},
+        {'nr': 52, 'labels': [], 'seit': None, 'alterS': None, 'issueUrl': 'https://github.com/interias/flotte-probe/issues/52'},
+    ]
+    # docked today all the same, and no backlog of the Sternenkarte
+    assert ('gemergt', 35) in ebenen(client)['erledigt']
+    assert 35 not in [k['nr'] for k in t['projekte'][0]['epics']]
+
+
+def test_fertig_ohne_rest_und_ein_aelterer_treiber_zeigen_keinen_rest(client, bericht):
+    """#272: a mission closed (fertig without rest) or reported by an older driver (no field) stays done."""
+    assert client.post('/api/bericht', json=bericht).status_code == 200
+    assert tafel(client)['unterwegs']['rest'] == []
+
+
+def test_stufe_rest_offen_wird_angenommen(client, bericht):
+    """#272: the stage itself is accepted too, with or without its list."""
+    bericht['epics'][5]['stufe'] = 'rest_offen'
+    assert client.post('/api/bericht', json=bericht).status_code == 200
+    assert [(r['nr'], r['reste']) for r in tafel(client)['unterwegs']['rest']] == [(35, [])]

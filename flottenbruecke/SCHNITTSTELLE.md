@@ -312,6 +312,13 @@ die Brücke die Stufe zuerst sah), aufgegebene Missionen, Admiral-Entscheidungen
 Handlungen von heute → *Erledigt heute* (eine Antwort des Menschen dort aus der Brücke selbst, nicht als
 Entscheidung des Berichts).
 
+**Rest offen (#272):** Eine angedockte Mission mit offenen Missionszielen kommt als `fertig` mit
+`rest[] {nr, labels[], seit}` (höchstens 200, je höchstens 20 Labels; `seit` ISO, das Andocken), damit eine
+ältere Brücke den Bericht annimmt; die Stufe `rest_offen` nimmt die Brücke ebenso an. Sie zeigt jede
+solche Mission unter *Unterwegs* in der Zeile *Rest offen*, je Rest mit Link, Labels und Alter, und
+nicht als Backlog der Sternenkarte. Ohne `rest` (älterer Treiber oder geschlossene Mission) bleibt
+`fertig` erledigt.
+
 **Frage:** `epic`, `nr`, `seit` sind zusammen der Schlüssel (Nummern beginnen in jedem
 Fragenblock bei 1). Dazu `frage`, `lage`, `optionen[] {buchstabe, text}` (Großbuchstaben ab `A`,
 beliebig viele; die Folge steht nach dem ersten Komma), `mehrfach` (`— Auswahl: mehrere` im Block),

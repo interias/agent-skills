@@ -21,13 +21,13 @@ import { grund as kontoGrund, rangfolge, vorsprung } from './kontowahl.ts';
 import { entsperren, type EpicZustand, flotteDir, lebt, lies as liesZustand, neuesEpic, schreibe as schreibeZustand, sperren, startZeit, type Zustand } from '../werkzeuge/zustand.ts';
 import { lerne } from '../befehle/lernen.ts';
 import { regelnAus } from '../befehle/auftrag.ts';
-import { lernTickets, triagiere, triageTickets } from '../befehle/triage.ts';
-import { ohneMissionsziel, TRIAGE_LABEL } from '../auftrag/auftrag.ts';
+import { forgeVon, lernTickets, triagiere, triageTickets } from '../befehle/triage.ts';
+import { auftragAusfuehren, ohneMissionsziel, TRIAGE_LABEL } from '../auftrag/auftrag.ts';
 import { LERN_MARKE, lernStellung } from '../lernen.ts';
 import { GESCHLOSSEN, LERN_THEMA, missionszielAngelegt, missionszielFehlt, offeneFragen, TRIAGE_FRAGE_MARKE, TRIAGE_MARKE, wartetAufAntwort, type Ticket } from '../triage.ts';
 import { admiralArgs, admiralAuftrag, admiralWerkzeuge, antwortenAus, LAUF_VERBOTEN, laufWerkzeuge } from './admiral.ts';
-import { kommentar, logbuchBody, logbuchFinden, logbuchSchreiben, missionAbschliessen, prZustand } from './forge.ts';
-import { fehlerText, type ForgeZugriff, forgeRepoFuer, type Issue, zugriffFuer } from '../forge/zugriff.ts';
+import { folgeauftraegeAus, kommentar, logbuchBody, logbuchFinden, logbuchSchreiben, missionAbschliessen, prZustand } from './forge.ts';
+import { adapterText, fehlerText, type ForgeZugriff, forgeRepoFuer, type Issue, zugriffFuer } from '../forge/zugriff.ts';
 import { type AndockMessung, blockAus, blockEinsetzen, cacheAnteil, gateForm, gateLaeufe, gateLaeufeImLog, gleich, kontexteAus } from './gate.ts';
 import { cacheQuote, gewichtet, type Tokens } from '../tokens.ts';
 import { antwortZeile, type Bericht, ursacheFuerBericht, type BerichtKontoMission, type BerichtVerbrauch, type BerichtPaket, type BerichtSchnittplan, type BerichtTriage, type BerichtTriageAbschluss, type BerichtTriageEntscheidung, Bruecke, type BrueckenHandlung, ENTSCHEIDUNGEN_MAX, entscheidungFuerBericht, HERKUNFT_BRUECKE, HERKUNFT_FLOTTE, rechnerName } from './bruecke.ts';
@@ -120,7 +120,9 @@ export interface Einstellung {
 }
 
 /** #183: a stage in a visible text; the state key gemergt stays, the text says angedockt */
-const stufeText = (s: string) => (s === 'gemergt' ? 'angedockt' : s);
+const stufeText = (s: string) => (s === 'gemergt' ? 'angedockt' : s === 'rest_offen' ? 'angedockt, Rest offen' : s);
+/** #272: a mission with Reste run anew: a fresh state (no PR, session, turn, counters or measurements of the docked run), its title and the person's priority kept */
+const neuerLauf = (ep: FlottenEpic): FlottenEpic => ({ ...neuesEpic(ep.nr), titel: ep.titel ?? null, ...(ep.prioritaet ? { prioritaet: ep.prioritaet } : {}) });
 
 export function standard(repo: string, forge: string, epics: number[], konten: string[]): Einstellung {
   return {
@@ -306,6 +308,12 @@ export interface FlottenEpic extends EpicZustand {
   aufgegebenAm?: string | null;
   /** #145: the mission issue is closed (by the driver or before); until then each start looks again */
   abgeschlossen?: boolean;
+  /** #272: in rest_offen the open Missionsziele of the docked mission (the Reste), with labels and since when (the docking) */
+  rest?: { nr: number; labels: string[]; seit: string }[] | null;
+  /** #272: the docking took every label it had to (false: tried again, no Rest restarts it meanwhile); missing for an older driver's mission */
+  resteAbgenommen?: boolean;
+  /** #272: the comment about the Reste stands at the mission; a repeated docking writes none */
+  restKommentiert?: boolean;
   /** revocations of the person for the next turn: `widerruf: <Frage> → <neue Entscheidung>` */
   widerrufe?: string[];
   /** the limit of packages at once changed on the bridge (#60), handed to the run when it is continued */
@@ -543,7 +551,7 @@ export const SPERREN_GRENZE = 3;
 export const TAFEL_AUS = 'Lauftafel aus: Baue und pflege keine Lauftafel, die Flottenbrücke zeigt den Stand (mission/references/lauftafel.md, „Lauftafel aus").';
 
 const BELEGT = new Set(['laeuft', 'frage', 'nacharbeit']);
-const ENDE = new Set(['fertig', 'blockiert', 'abgebrochen']);
+const ENDE = new Set(['fertig', 'rest_offen', 'blockiert', 'abgebrochen']);
 const pause = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
 /** A gap shorter than this between the last save and a start is a restart, not a stop */
@@ -761,7 +769,7 @@ class Treiber {
       this.gesammelt = this.w.jetzt();
     }
     // #61: taken in on the bridge, the epic stays in the deployment until it is done
-    this.z.aufgenommen = (this.z.aufgenommen ?? []).filter((n) => !['gemergt', 'fertig'].includes(this.z.epics[n]?.stufe ?? '') && !this.z.epics[n]?.aufgegebenAm);
+    this.z.aufgenommen = (this.z.aufgenommen ?? []).filter((n) => !['gemergt', 'fertig', 'rest_offen'].includes(this.z.epics[n]?.stufe ?? '') && !this.z.epics[n]?.aufgegebenAm);
     const wieder = this.z.aufgenommen.filter((n) => !this.e.epics.includes(n));
     if (wieder.length) {
       this.e.epics = [...this.e.epics, ...wieder];
@@ -791,7 +799,8 @@ class Treiber {
     this.eingespieltMelden();
     this.wiederaufnehmen();
     // #145: missions merged before whose issue was left open
-    for (const ep of Object.values(this.z.epics)) if (ep.stufe === 'fertig') this.missionAbschliessen(ep, true);
+    // #272: with its Reste (also a mission an older driver set to fertig), requeued where a Rest is released again
+    this.resteNachsehen();
     this.triageNachNeustart();
     // #61: a pause outlives the restart in the holder file as well; a field the state no longer carries goes
     for (const ep of Object.values(this.z.epics)) this.pauseVermerken(ep);
@@ -892,12 +901,14 @@ class Treiber {
       this.ereignis(null, `Missionen nicht eingesammelt: ${String(err).slice(0, 200)}`);
       return false;
     }
-    if (!neu.length) return false;
-    this.e.epics = [...this.e.epics, ...neu];
-    for (const nr of neu) this.z.epics[nr] ??= neuesEpic(nr);
-    this.bilder = sammle(this.forge, this.e.repo, this.e.epics).bilder;
-    this.ereignis(null, `Neu freigegeben: ${neu.map((n) => `#${n}`).join(', ')}`);
-    return true;
+    if (neu.length) {
+      this.e.epics = [...this.e.epics, ...neu];
+      for (const nr of neu) this.z.epics[nr] ??= neuesEpic(nr);
+      this.bilder = sammle(this.forge, this.e.repo, this.e.epics).bilder;
+      this.ereignis(null, `Neu freigegeben: ${neu.map((n) => `#${n}`).join(', ')}`);
+    }
+    // #272: a mission with Reste stays in the state (and often in the deployment): a Rest released again requeues it
+    return this.resteNachsehen() || neu.length > 0;
   }
 
   /**
@@ -978,7 +989,7 @@ class Treiber {
   }
 
   logbuchText(): string {
-    const stage: Record<string, string> = { wartend: 'waiting', laeuft: 'packages', frage: 'gate', nacharbeit: 'followup', pr: 'merge', gemergt: 'cleanup', fertig: 'done', blockiert: 'waiting', abgebrochen: 'done' };
+    const stage: Record<string, string> = { wartend: 'waiting', laeuft: 'packages', frage: 'gate', nacharbeit: 'followup', pr: 'merge', gemergt: 'cleanup', fertig: 'done', rest_offen: 'done', blockiert: 'waiting', abgebrochen: 'done' };
     const stufen = [...this.bewertung.values()].map((b) => b.stufe);
     const brake = stufen.includes('rot') ? 'rot' : stufen.includes('gelb') ? 'gelb' : 'gruen';
     return logbuchBody({
@@ -1442,7 +1453,7 @@ class Treiber {
     const gruen = this.e.konten.filter((k) => this.bewertung.get(k)?.stufe === 'gruen' && this.aktivAuf(k) < (this.e.kontoMax[k] ?? Infinity) && this.kontoAktiv(k));
     if (!gruen.length) return;
     const laufend = Object.values(this.z.epics).filter((ep) => BELEGT.has(ep.stufe) || this.laufend.has(ep.nr)).map((ep) => ep.nr);
-    const gemergt = Object.values(this.z.epics).filter((ep) => ep.stufe === 'gemergt' || ep.stufe === 'fertig').map((ep) => ep.nr);
+    const gemergt = Object.values(this.z.epics).filter((ep) => ['gemergt', 'fertig', 'rest_offen'].includes(ep.stufe)).map((ep) => ep.nr);
     // #61: a paused epic does not start; the priority of the bridge wins over the label
     const pausiert = Object.values(this.z.epics).filter((ep) => ep.pausiert).map((ep) => ep.nr);
     const planen = () => {
@@ -2091,8 +2102,8 @@ Dein Schritt bald: ${a.mensch_spaeter}` : text);
       d.widerrufen = text;
       amIssue(`**Widerruf des Menschen (${HERKUNFT_BRUECKE})** — ${d.frage}\nwiderrufen vom Menschen: ${text}\nVorher: ${d.antwort} (${d.herkunft})`);
       if (d.einflussreich && this.z.logbuch) kommentar(this.forge, this.z.logbuch, `**Protokoll Flotte** — Mission #${h.epic}, Frage: ${d.frage}\nwiderrufen vom Menschen: ${text}`);
-      if (['gemergt', 'fertig'].includes(ep.stufe) || this.mergesOffen.has(ep.nr)) {
-        return this.ereignis(h.epic, `Widerruf zu Frage ${h.nr} kam ${ep.stufe === 'fertig' ? 'nach' : 'während'} dem Andocken: daraus wird nur ein Ticket, wenn es nötig ist (mission/SKILL.md, Regel 3)`);
+      if (['gemergt', 'fertig', 'rest_offen'].includes(ep.stufe) || this.mergesOffen.has(ep.nr)) {
+        return this.ereignis(h.epic, `Widerruf zu Frage ${h.nr} kam ${['fertig', 'rest_offen'].includes(ep.stufe) ? 'nach' : 'während'} dem Andocken: daraus wird nur ein Ticket, wenn es nötig ist (mission/SKILL.md, Regel 3)`);
       }
       ep.widerrufe = [...(ep.widerrufe ?? []), `widerruf: ${d.frage} → ${text}`];
       if (ep.stufe === 'pr' && !this.laufend.has(ep.nr) && !ep.auftrag) {
@@ -2160,7 +2171,7 @@ Dein Schritt bald: ${a.mensch_spaeter}` : text);
         this.ereignis(nr, `Reihenfolge nicht neu gelesen: ${String(err).slice(0, 200)}`);
       }
     }
-    return (this.bilder.find((b) => b.nr === nr)?.nach ?? []).filter((n) => !['gemergt', 'fertig'].includes(this.epic(n)?.stufe ?? ''));
+    return (this.bilder.find((b) => b.nr === nr)?.nach ?? []).filter((n) => !['gemergt', 'fertig', 'rest_offen'].includes(this.epic(n)?.stufe ?? ''));
   }
 
   /** Open issues outside the deployment the mission waits for (belegung.ts); the same read as the order edges. */
@@ -2480,6 +2491,8 @@ Dein Schritt bald: ${a.mensch_spaeter}` : text);
       return nein(`Forge nicht lesbar (${String(err).slice(0, 200)})`);
     }
     this.e.epics = [...this.e.epics, nr];
+    // #272: a mission with Reste taken in by the person runs anew, with a fresh branch and PR
+    if (ep?.stufe === 'rest_offen') this.z.epics[nr] = neuerLauf(ep);
     this.z.epics[nr] ??= neuesEpic(nr);
     (this.z.aufgenommen ??= []).push(nr);
     this.freigegeben = this.freigegeben.filter((n) => n !== nr);
@@ -2501,7 +2514,7 @@ Dein Schritt bald: ${a.mensch_spaeter}` : text);
     const was = { pausieren: 'Pausieren', fortsetzen: 'Fortsetzen', prioritaet: 'Priorität' }[h.art as 'pausieren' | 'fortsetzen' | 'prioritaet'];
     const nein = (grund: string) => this.ereignis(nr, `${was} über die Brücke abgelehnt: ${grund}`);
     if (!this.e.epics.includes(nr)) return nein('Mission ist nicht im Einsatz');
-    if (['gemergt', 'fertig'].includes(ep.stufe) || ep.aufgegebenAm) return nein(`Mission ist ${ep.aufgegebenAm ? 'aufgegeben' : stufeText(ep.stufe)}`);
+    if (['gemergt', 'fertig', 'rest_offen'].includes(ep.stufe) || ep.aufgegebenAm) return nein(`Mission ist ${ep.aufgegebenAm ? 'aufgegeben' : stufeText(ep.stufe)}`);
     if (h.art === 'prioritaet') {
       const p = h.text?.trim();
       if (p !== 'hoch' && p !== 'normal') return nein(`unbekannte Priorität ${JSON.stringify(h.text ?? null).slice(0, 40)}`);
@@ -2534,7 +2547,7 @@ Dein Schritt bald: ${a.mensch_spaeter}` : text);
     const nr = ep.nr;
     const nein = (grund: string) => this.ereignis(nr, `Andocken über die Brücke abgelehnt: ${grund}`);
     if (!this.e.epics.includes(nr)) return nein('Mission ist nicht im Einsatz');
-    if (['gemergt', 'fertig'].includes(ep.stufe) || ep.aufgegebenAm) return nein(`Mission ist ${ep.aufgegebenAm ? 'aufgegeben' : stufeText(ep.stufe)}`);
+    if (['gemergt', 'fertig', 'rest_offen'].includes(ep.stufe) || ep.aufgegebenAm) return nein(`Mission ist ${ep.aufgegebenAm ? 'aufgegeben' : stufeText(ep.stufe)}`);
     const neu = h.text?.trim() || null;
     if (neu !== null && neu !== 'automatisch' && neu !== 'mensch') return nein(`unbekannte Stellung ${JSON.stringify(h.text).slice(0, 40)}`);
     const gesperrt = this.gesperrt('merge', neu);
@@ -3020,7 +3033,7 @@ Dein Schritt bald: ${a.mensch_spaeter}` : text);
     if (m.neu) {
       schritt(() => this.forge.labelsAendern(nr, { weg: [ready] }), `${ready} an Mission #${nr} abnehmen`);
       const ep = this.z.epics[nr];
-      if (ep && this.e.epics.includes(nr) && !['gemergt', 'fertig'].includes(ep.stufe) && !ep.aufgegebenAm) {
+      if (ep && this.e.epics.includes(nr) && !['gemergt', 'fertig', 'rest_offen'].includes(ep.stufe) && !ep.aufgegebenAm) {
         if (ep.stufe === 'wartend' && !this.laufend.has(nr) && !ep.auftrag) this.austragen(ep);
         else {
           // started already: the turn under way ends after its package (pausieren); no PR of it, and no entry of the
@@ -3460,7 +3473,7 @@ Dein Schritt bald: ${a.mensch_spaeter}` : text);
       if (!ep) continue;
       const schluessel = `${ep.stufe}|${ep.geparkt.join(',')}`;
       if (ep.paketeZeit && this.w.jetzt() - ep.paketeZeit < PAKETE_MS && this.paketeStand.get(b.nr) === schluessel) continue;
-      if (ep.paketeZeit && ['fertig', 'abgebrochen'].includes(ep.stufe) && ep.pakete?.length) continue;
+      if (ep.paketeZeit && ['fertig', 'rest_offen', 'abgebrochen'].includes(ep.stufe) && ep.pakete?.length) continue;
       if (!b.kinder?.length) {
         if (!ep.agenten?.length) continue;
         this.paketeStand.set(b.nr, schluessel);
@@ -3741,6 +3754,7 @@ Dein Schritt bald: ${a.mensch_spaeter}` : text);
       mensch: ep.mensch ?? null,
       ursache: ep.ursache ?? null,
       gemergtAm: null,
+      rest: ep.stufe === 'rest_offen' ? (ep.rest ?? []) : null,
       gestartetAm: ep.gestartetAm ?? null,
     });
     const art = lageArt(x);
@@ -3777,7 +3791,9 @@ Dein Schritt bald: ${a.mensch_spaeter}` : text);
         return {
           nr: ep.nr,
           titel: this.titel(ep),
-          stufe: ep.stufe,
+          // #272: a mission with Reste goes as fertig with its list rest: an older bridge (stage list without rest_offen) takes the report and ignores rest
+          stufe: ep.stufe === 'rest_offen' ? 'fertig' : ep.stufe,
+          ...(ep.stufe === 'rest_offen' ? { rest: (ep.rest ?? []).slice(0, 200).map((r) => ({ nr: r.nr, labels: r.labels.slice(0, 20).map((l) => l.slice(0, 100)), seit: r.seit })) } : {}),
           konto: ep.konto ? konto(ep.konto) : null,
           pr: ep.pr,
           notiz: ep.notiz,
@@ -3841,7 +3857,7 @@ Dein Schritt bald: ${a.mensch_spaeter}` : text);
       // #52: the bridge shows them until the merge: every decision of an epic not merged, besides the
       // latest 100 (today's of merged ones); with the reason, for a revocation; the newest within the schema's limit
       entscheidungen: this.z.entscheidungen
-        .filter((d, i, alle) => i >= alle.length - 100 || !['gemergt', 'fertig'].includes(this.epic(d.epic)?.stufe ?? 'fertig'))
+        .filter((d, i, alle) => i >= alle.length - 100 || !['gemergt', 'fertig', 'rest_offen'].includes(this.epic(d.epic)?.stufe ?? 'fertig'))
         .slice(-ENTSCHEIDUNGEN_MAX)
         .map(entscheidungFuerBericht),
       prognose: this.prognoseBericht(),
@@ -4733,22 +4749,133 @@ Dein Schritt bald: ${a.mensch_spaeter}` : text);
     await this.aufraeumen(ep.nr);
     this.lokalerBranchWeg(ep);
     await this.forgeBranchesWeg(ep);
-    ep.stufe = 'fertig';
     ep.notiz = `PR #${ep.pr} angedockt`;
     this.missionAbschliessen(ep);
+    // the docked stage on disk before issues are created: a crash in between does not dock (and create) them again
+    this.speichern();
+    await this.folgeauftraege(ep);
     this.epicMessen(ep);
     const lernIssue = this.lernIssue();
     if (lernIssue && ep.pr) this.nebenbei(this.lernschleife(ep, ep.pr, lernIssue));
   }
 
-  /** #145: close the mission issue (or take its ready label) once; a forge that fails is tried again at the next start */
+  /**
+   * #145: close the mission issue (or take its ready label) once; a forge that fails is tried again at the next start.
+   * #272: only a closed mission is fertig; one with open Missionsziele is rest_offen with its Reste, read again at each
+   * start (nachlauf) and at each collection, so a mission docked as fertig by an older driver gets its Reste too.
+   */
   missionAbschliessen(ep: FlottenEpic, nachlauf = false): void {
-    if (!ep.pr || ep.abgeschlossen) return;
-    const was = missionAbschliessen(this.forge, ep.nr, ep.pr, this.adapter.ready_label, nachlauf);
-    // only a closed mission is done; one with open Missionsziele is looked at again at the next start
+    if (!ep.pr || ep.abgeschlossen) {
+      if (ep.abgeschlossen || ep.stufe === 'gemergt') ep.stufe = 'fertig';
+      return;
+    }
+    // a docking of this driver whose labels did not all go (a Missionsziel unreadable, a removal refused) is
+    // repeated, without a second comment, before a Rest with the ready label may restart the mission
+    const nachholen = nachlauf && ep.resteAbgenommen === false;
+    const andocken = !nachlauf || nachholen;
+    const was = missionAbschliessen(this.forge, ep.nr, ep.pr, this.adapter.ready_label, !andocken, !ep.restKommentiert);
+    if (andocken) {
+      ep.resteAbgenommen = was?.abgenommen ?? false;
+      ep.restKommentiert = Boolean(ep.restKommentiert || was?.kommentiert);
+      if (nachholen && ep.resteAbgenommen) this.ereignis(ep.nr, 'Labels der Missionsziele nachträglich abgenommen (beim Andocken gescheitert)');
+    }
     ep.abgeschlossen = was?.endgueltig ?? false;
+    if (ep.abgeschlossen) {
+      Object.assign(ep, { stufe: 'fertig', rest: null });
+    } else {
+      ep.stufe = 'rest_offen';
+      // unreadable: the Reste as known; the next look reads them again
+      if (was) ep.rest = this.restMitZeit(ep, was.rest, nachlauf);
+      ep.rest ??= [];
+    }
     // the start looks at it each time; it says so only when something changed
     if (!nachlauf || was?.endgueltig) this.ereignis(ep.nr, was?.text ?? 'Mission nach dem Andocken nicht abgeschlossen: Forge nicht lesbar oder nicht schreibbar, nächster Versuch beim nächsten Start');
+  }
+
+  /** #272: the Reste with since when they are left: the docking now; a later look keeps the time, an older driver's mission takes its PR's merge */
+  restMitZeit(ep: FlottenEpic, rest: { nr: number; labels: string[] }[], nachlauf: boolean): { nr: number; labels: string[]; seit: string }[] {
+    const alt = new Map((ep.rest ?? []).map((r) => [r.nr, r.seit]));
+    let gemergt: string | null = null;
+    if (nachlauf && rest.some((r) => !alt.has(r.nr)) && ep.pr) {
+      try {
+        gemergt = this.forge.pr(ep.pr, ['mergedAt']).gemergtAm;
+      } catch {
+        gemergt = null;
+      }
+    }
+    const jetzt = new Date(this.w.jetzt()).toISOString();
+    return rest.map((r) => ({ ...r, seit: alt.get(r.nr) ?? gemergt ?? jetzt }));
+  }
+
+  /**
+   * #272: a Rest that carries the ready label again (set by a person: the driver took it off at docking) puts the
+   * mission back to wartend as a fresh run: a new mission branch and PR, nothing of the docked run's turn, PR,
+   * session, counters and measurements carried over. A Rest without the label never restarts it, nor does a
+   * mission revoked on the bridge. True when it was requeued; the caller reads the pictures anew.
+   */
+  restNeuEinreihen(ep: FlottenEpic): boolean {
+    // resteAbgenommen false: the docking of this driver left labels; only once they went may a label restart it
+    // (a mission an older driver docked has no such field and restarts by the label, as the person released it)
+    if (ep.stufe !== 'rest_offen' || ep.resteAbgenommen === false || (this.z.widerrufen ?? []).includes(ep.nr)) return false;
+    const frei = (ep.rest ?? []).filter((r) => r.labels.includes(this.adapter.ready_label));
+    if (!frei.length) return false;
+    const nr = ep.nr;
+    const alt = ep.pr;
+    this.loslassen(nr);
+    this.z.schlange = this.z.schlange.filter((n) => n !== nr);
+    this.z.epics[nr] = neuerLauf(ep);
+    if (!this.e.epics.includes(nr)) this.e.epics = [...this.e.epics, nr];
+    this.ereignis(nr, `Rest ${frei.map((r) => `#${r.nr}`).join(', ')} wieder mit ${this.adapter.ready_label}: Mission neu eingereiht, frischer Missions-Branch und Pull Request (PR #${alt} bleibt angedockt)`);
+    return true;
+  }
+
+  /** #272: every mission with Reste looked at again (closed since, labels now), requeued where a Rest is released again; true when one was requeued */
+  resteNachsehen(): boolean {
+    let neu = false;
+    for (const ep of Object.values(this.z.epics)) {
+      if (ep.stufe !== 'rest_offen' && !(ep.stufe === 'fertig' && !ep.abgeschlossen)) continue;
+      this.missionAbschliessen(ep, true);
+      neu = this.restNeuEinreihen(ep) || neu;
+    }
+    if (neu) this.bilder = sammle(this.forge, this.e.repo, this.e.epics).bilder;
+    return neu;
+  }
+
+  /**
+   * #272: a follow-up order the run could not create itself (its session was not allowed to create an issue) stands in
+   * the mission's PR as a block `<!-- flotte:folgeauftrag -->` with a draft of the order writer (mission/SKILL.md, Regel 3).
+   * After the docking the driver creates each with the order writer: released (the ticket rule: clear work too big for
+   * the mission gets epic and the ready label), or with needs-triage when the marker says `mensch`; it says on the
+   * mission what it created or why not. Once per docking: the docked stage is saved before (nachMerge).
+   */
+  async folgeauftraege(ep: FlottenEpic): Promise<void> {
+    if (!ep.pr) return;
+    let body: string;
+    try {
+      body = this.forge.pr(ep.pr, ['body']).body;
+    } catch {
+      return this.ereignis(ep.nr, `Folgeaufträge aus PR #${ep.pr} nicht gelesen: Forge nicht lesbar; der Text steht im PR`);
+    }
+    const entwuerfe = folgeauftraegeAus(body);
+    if (!entwuerfe.length) return;
+    const regeln = regelnAus(adapterText(this.e.repo));
+    const forge = forgeVon({ repo: this.e.repo, forge: this.e.forge, regeln }, { aufrufer: this.w.aufrufer }).auftrag;
+    const zeilen: string[] = [];
+    for (const { entwurf, mensch } of entwuerfe) {
+      // the marker says the kind: clear work released (TICKET_REGEL), a ticket for the person with needs-triage
+      const art = mensch ? `\`${TRIAGE_LABEL}\`` : `\`${regeln.ready_label}\``;
+      try {
+        const r = await auftragAusfuehren(entwurf, regeln, forge, { starten: !mensch, trocken: false });
+        if (r.trocken) continue;
+        const neu = [...(r.mission ? [r.mission] : []), ...r.ziele].map((i) => `#${i.nummer}`);
+        zeilen.push(`- angelegt mit ${art}: ${neu.join(', ')}${r.hinweise.length ? ` (Hinweis: ${r.hinweise.join(' ')})` : ''}`);
+        this.ereignis(ep.nr, `Folgeauftrag aus PR #${ep.pr} angelegt mit ${art}: ${neu.join(', ')}`);
+      } catch (err) {
+        zeilen.push(`- nicht angelegt: ${fehlerText(err)}`);
+        this.ereignis(ep.nr, `Folgeauftrag aus PR #${ep.pr} nicht angelegt: ${fehlerText(err).slice(0, 200)}`);
+      }
+    }
+    kommentar(this.forge, ep.nr, `**Folgeaufträge (Flotte)** — aus Pull Request #${ep.pr}, mit dem Auftragsschreiber:\n${zeilen.join('\n')}`);
   }
 
   /** Sparpaket, package 6: proposals from the merged run as one comment to lern_issue, applied by nobody. */

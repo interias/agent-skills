@@ -7,7 +7,7 @@ import { existsSync, openSync, readSync, closeSync, statSync } from 'node:fs';
 import { flotteDir, lies } from '../werkzeuge/zustand.ts';
 import { schrittAus } from '../werkzeuge/lauf.ts';
 
-const ENDE = new Set(['fertig', 'blockiert', 'abgebrochen']);
+const ENDE = new Set(['fertig', 'rest_offen', 'blockiert', 'abgebrochen']);
 
 export async function zuschauen(argv: string[], schreib: (z: string) => void = (z) => process.stderr.write(`${z}\n`), taktMs = 1000): Promise<unknown> {
   const [repo, epicArg] = argv;

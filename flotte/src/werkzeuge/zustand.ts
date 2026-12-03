@@ -7,7 +7,7 @@ import { closeSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, u
 import { isAbsolute, join, resolve } from 'node:path';
 import { aufrufen, type Aufrufer } from '../aufruf.ts';
 
-export type EpicStufe = 'wartend' | 'laeuft' | 'frage' | 'pr' | 'gemergt' | 'nacharbeit' | 'fertig' | 'blockiert' | 'abgebrochen';
+export type EpicStufe = 'wartend' | 'laeuft' | 'frage' | 'pr' | 'gemergt' | 'nacharbeit' | 'fertig' | 'rest_offen' | 'blockiert' | 'abgebrochen';
 
 export interface EpicZustand {
   nr: number;

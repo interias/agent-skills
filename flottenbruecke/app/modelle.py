@@ -8,7 +8,7 @@ from urllib.parse import urlsplit
 
 from pydantic import BaseModel, BeforeValidator, Field, ValidationError, model_validator
 
-EpicStufe = Literal['wartend', 'laeuft', 'frage', 'pr', 'gemergt', 'nacharbeit', 'fertig', 'blockiert', 'abgebrochen']
+EpicStufe = Literal['wartend', 'laeuft', 'frage', 'pr', 'gemergt', 'nacharbeit', 'fertig', 'rest_offen', 'blockiert', 'abgebrochen']
 # the actions that exclude each other until the driver fetches them: the last one of a group counts (#61)
 HANDLUNG_GRUPPE = {'einreihen': 'halt', 'aufgeben': 'halt', 'pausieren': 'pause', 'fortsetzen': 'pause', 'prioritaet': 'prioritaet', 'aufnehmen': 'aufnehmen', 'widerruf': 'widerruf', 'einstellen': 'einstellen', 'merge': 'merge', 'triage': 'triage', 'triage-antwort': 'triage-antwort', 'triage-widerruf': 'triage-widerruf', 'schnitt-widerruf': 'schnitt-widerruf', 'einspielen': 'einspielen', 'konto_anlegen': 'konto_anlegen', 'konto_deaktivieren': 'konto_aktiv', 'konto_aktivieren': 'konto_aktiv', 'konto_anmelden': 'konto_anmelden', 'forge_verknuepfen': 'forge_verknuepfen', 'projekt_hinzufuegen': 'projekt_hinzufuegen', 'projekt_entfernen': 'projekt_entfernen', 'erledigt': 'erledigt'}
 # #126: the longest folder path of projekt_hinzufuegen (the classic Windows limit)
@@ -310,6 +310,14 @@ class Verbrauch(VerbrauchZahlen):
     warnung: list[Annotated[str, Field(max_length=300)]] = Field([], max_length=4)
 
 
+class Rest(BaseModel):
+    """#272: an open Missionsziel of a docked mission (Rest offen), its labels and since when it is left."""
+
+    nr: int
+    labels: list[Annotated[str, Field(max_length=100)]] = Field([], max_length=20)
+    seit: str | None = Field(None, max_length=40)
+
+
 class Epic(BaseModel):
     nr: int
     titel: str = Field('', max_length=300)
@@ -358,6 +366,8 @@ class Epic(BaseModel):
     ursache: Ursache | None = None
     # Tag Q: the usage of the mission so far; an older driver has none (the cards as before)
     verbrauch: Verbrauch | None = None
+    # #272: the Reste of a docked mission; the driver sends it as fertig with this list, an older driver without it
+    rest: list[Rest] = Field([], max_length=200)
 
 
 class Fenster(BaseModel):

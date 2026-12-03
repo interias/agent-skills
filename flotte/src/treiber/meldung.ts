@@ -59,7 +59,7 @@ export function ereignisse(forge: string, fragen: MeldeFrage[], epics: MeldeEpic
   const ursachen = new Map<string, { u: Ursache | null; epics: MeldeEpic[]; schluessel: string }>();
   for (const e of epics) {
     const halt = (e.stufe === 'blockiert' || e.stufe === 'abgebrochen') && !e.aufgegebenAm;
-    const wartet = !halt && e.ursache?.wer === 'du' && !e.aufgegebenAm && !['gemergt', 'fertig', 'blockiert', 'abgebrochen'].includes(e.stufe);
+    const wartet = !halt && e.ursache?.wer === 'du' && !e.aufgegebenAm && !['gemergt', 'fertig', 'rest_offen', 'blockiert', 'abgebrochen'].includes(e.stufe);
     if (!halt && !wartet) continue;
     const key = halt ? `blockade:${forge}#${e.nr}#${e.stufe}#${e.haltZeit ?? ''}` : `ursache:${forge}#${e.ursache!.schluessel}#${e.ursache!.seit ?? ''}`;
     const da = ursachen.get(key) ?? { u: e.ursache ?? null, epics: [], schluessel: key };
