@@ -19,7 +19,8 @@ von Dietrich Gebert, MIT):
   („diese Eingabe oder Lage führt zu diesem falschen Ergebnis") und die kleinste Korrektur. Lies
   die Zeilen noch einmal, bevor du berichtest: Den Aufrufer gibt es, der Wert kann wirklich leer
   sein. Kein Geschmack, kein „man könnte".
-- Drei Gruppen, durchnummeriert, leere entfallen:
+- Drei Gruppen, leere entfallen; der Gruppenname steht allein in seiner Zeile (`**Muss**`), jeder
+  Befund beginnt mit seiner Nummer (`1. …`) — `flotte messen` zählt daran:
   - **Muss** — verletzter Abnahmepunkt, umgangene Decision, verletzter Out-of-Scope-Punkt, Fehler
     mit konkretem Fall, Sicherheitslücke, Datenverlust. Eine **strukturelle** Abweichung nennst du
     ausdrücklich so: Sie löst die Eskalation aus.

@@ -10,6 +10,7 @@ import { projekt } from './befehle/projekt.ts';
 import { pruefen } from './befehle/pruefen.ts';
 import { auftrag } from './befehle/auftrag.ts';
 import { chat } from './befehle/chat.ts';
+import { entwischt } from './befehle/entwischt.ts';
 import { lernen } from './befehle/lernen.ts';
 import { messen } from './befehle/messen.ts';
 import { nachtlauf } from './befehle/nachtlauf.ts';
@@ -26,6 +27,7 @@ import { anhalten, antworten, fahren } from './treiber/treiber.ts';
 
 const befehle: Record<string, (argv: string[]) => unknown> = {
   messen,
+  entwischt: (argv) => entwischt(argv),
   bloecke,
   verbrauch,
   ressourcen: (argv) => ressourcen(argv),

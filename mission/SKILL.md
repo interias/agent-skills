@@ -709,17 +709,17 @@ deinem Volllauf hier und dem Protokoll des Ingenieurs, nicht aus einem Lauf des 
 
 Dasselbe gilt für den **Lint-Stand**: Fehler und Warnungen je betroffenem Modul vor und nach dem
 Paket, mit `lint_commands` gemessen. **Neue Befunde in geänderten Dateien sind ein Befund**, auch
-wenn der Lint-Befehl mit 0 endet.
+wenn der Lint-Befehl mit 0 endet. **Entwischtes trägst du ein:** Findet Volllauf (4c), Abnahme (Phase
+6), Nacharbeit oder Nachtlauf einen Fehler, den der Erste Offizier hätte sehen können, schreibst du
+`flotte entwischt <repo> <paket|-> <volllauf|abnahme|nacharbeit|nachtlauf> <fund>` (`-` ohne
+erkennbares Paket); `flotte messen` zählt es je Paketklasse (#275).
 
 **Rot nur in Dateien, die das Paket nicht berührt, und einzeln grün = Lastflake:** vermerken, nicht
 als Befund werten. Setzt der Testbefehl des Adapters eine Worker-Grenze (etwa `--maxWorkers`), gilt
 sie auch für den Einzellauf.
 
-**Sichtprüfung ohne gezeichnetes Fenster.** Zeichnet das Browserfenster nicht (Screenshot und
-Klick auf Koordinaten scheitern), gehen Klicks per Skript und der Text aus dem Seitenbaum weiter;
-was so nicht erreichbar ist — etwa Zeilen eines virtualisierten Grids, die ohne Zeichnen nicht
-entstehen —, wird über vorhandene oder neue Tests belegt und in der Abnahmeliste als **„per Test
-belegt, nicht gesichtet"** gekennzeichnet, nie stillschweigend als gesichtet abgehakt.
+**Sichtprüfung ohne gezeichnetes Fenster:** Verfahren in `references/sichtpruefung.md`; was so nicht
+erreichbar ist, heißt **„per Test belegt, nicht gesichtet"**, nie stillschweigend gesichtet.
 
 ### 4d — Commit auf dem Paket-Branch
 
