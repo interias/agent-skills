@@ -23,11 +23,12 @@ import { lerne } from '../befehle/lernen.ts';
 import { regelnAus } from '../befehle/auftrag.ts';
 import { forgeVon, lernTickets, triagiere, triageTickets } from '../befehle/triage.ts';
 import { auftragAusfuehren, ohneMissionsziel, TRIAGE_LABEL } from '../auftrag/auftrag.ts';
-import { LERN_MARKE, lernStellung } from '../lernen.ts';
+import { LERN_MARKE, type LernKarte, lernStellung, skillIssue, type Vorschlag } from '../lernen.ts';
 import { GESCHLOSSEN, LERN_THEMA, missionszielAngelegt, missionszielFehlt, offeneFragen, TRIAGE_FRAGE_MARKE, TRIAGE_MARKE, wartetAufAntwort, type Ticket } from '../triage.ts';
 import { admiralArgs, admiralAuftrag, admiralWerkzeuge, antwortenAus, LAUF_VERBOTEN, laufWerkzeuge } from './admiral.ts';
 import { folgeauftraegeAus, kommentar, logbuchBody, logbuchFinden, logbuchSchreiben, missionAbschliessen, prZustand } from './forge.ts';
 import { adapterText, fehlerText, type ForgeZugriff, forgeRepoFuer, type Issue, zugriffFuer } from '../forge/zugriff.ts';
+import { githubZugriff } from '../forge/github.ts';
 import { type AndockMessung, blockAus, blockEinsetzen, cacheAnteil, gateForm, gateLaeufe, gateLaeufeImLog, gleich, kontexteAus } from './gate.ts';
 import { cacheQuote, gewichtet, type Tokens } from '../tokens.ts';
 import { antwortZeile, type Bericht, ursacheFuerBericht, type BerichtKontoMission, type BerichtVerbrauch, type BerichtPaket, type BerichtSchnittplan, type BerichtTriage, type BerichtTriageAbschluss, type BerichtTriageEntscheidung, Bruecke, type BrueckenHandlung, ENTSCHEIDUNGEN_MAX, entscheidungFuerBericht, HERKUNFT_BRUECKE, HERKUNFT_FLOTTE, rechnerName } from './bruecke.ts';
@@ -412,6 +413,8 @@ export interface FlottenZustand extends Zustand {
   mainRot?: MainRotStand | null;
   /** #243: decisions of the admiral that need a step of the person later ("Dein Schritt bald"), until she says done */
   bald?: BaldSchritt[];
+  /** #282: proposals of the learning loop for the skills, each a card on the bridge until the person creates the issue or drops it */
+  lernKarten?: LernKarte[];
   /** #243: the stage of the admiral's account last written to the logbook; a new one only on a change */
   admiralStufe?: string | null;
 }
@@ -2092,6 +2095,7 @@ Dein Schritt bald: ${a.mensch_spaeter}` : text);
     if (h.art === 'triage-widerruf') return this.triageWiderrufen(h);
     if (h.art === 'schnitt-widerruf') return this.schnittWiderrufen(h);
     if (h.art === 'erledigt') return this.erledigt(h);
+    if (h.art === 'lern_issue') return this.lernIssueAnlegen(h);
     if (!ep) return this.ereignis(h.epic, `Handlung ${h.art} über die Brücke: Mission gehört nicht zu diesem Einsatz`);
     if (h.art === 'widerruf') {
       const d = this.z.entscheidungen.find((x) => x.epic === h.epic && x.nr === h.nr && x.zeit === h.seit);
@@ -3852,6 +3856,8 @@ Dein Schritt bald: ${a.mensch_spaeter}` : text);
       fragen: this.z.fragen.filter((f) => !f.beantwortet).map((f) => ({ epic: f.epic, nr: f.nr, frage: f.frage, kurz: f.kurz ?? null, lage: f.lage ?? '', optionen: f.optionen ?? [], mehrfach: f.mehrfach ?? false, empfehlung: f.empfehlung, grund: f.grund ?? '', betrifft: f.betrifft ?? '', wartet: f.wartet, ganzerLauf: f.ganzerLauf, seit: f.seit, roh: f.roh ?? '', beantwortet: null, herkunft: f.herkunft ?? '', marke: f.marke ?? '', umkehrbar: f.umkehrbar ?? null, geparkt: f.ganzerLauf ? [] : (f.betrifft ?? '').split(', ').filter(Boolean) })),
       // #243: the steps of the person the admiral's decisions need later ("Dein Schritt bald")
       bald: (this.z.bald ?? []).slice(-50).map((b) => ({ ...b, id: b.id.slice(0, 100), kurz: b.kurz.slice(0, 200), warum: b.warum.slice(0, 300) })),
+      // #282: the proposals for the skills, as the issue will be created
+      lernKarten: (this.z.lernKarten ?? []).slice(-20).map((k) => ({ ...k, id: k.id.slice(0, 100), ziel: k.ziel.slice(0, 200), titel: k.titel.slice(0, 200), text: k.text.slice(0, 4000) })),
       leerlaufS: Math.round(this.e.leerlaufMs / 1000),
       ereignisse: this.z.ereignisse.slice(-30).map((x) => ({ zeit: x.zeit, epic: x.epic, text: x.text.slice(0, 300) })),
       // #52: the bridge shows them until the merge: every decision of an epic not merged, besides the
@@ -4229,6 +4235,12 @@ Dein Schritt bald: ${a.mensch_spaeter}` : text);
    */
   erledigt(h: BrueckenHandlung): void {
     const text = h.text ?? '';
+    // #282: "Verwerfen" at a card of the learning loop: the card goes, no issue
+    if (text.startsWith('lern:')) {
+      const vorher = this.z.lernKarten ?? [];
+      this.z.lernKarten = vorher.filter((k) => k.id !== text.slice(5));
+      return this.ereignis(h.epic || null, this.z.lernKarten.length < vorher.length ? `Lernvorschlag für die Skills verworfen (über die Brücke): ${vorher.find((k) => k.id === text.slice(5))!.titel}` : 'Verworfen über die Brücke: diese Karte gibt es nicht mehr');
+    }
     if (text.startsWith('bald:')) {
       const id = text.slice(5);
       const vorher = this.z.bald ?? [];
@@ -4885,6 +4897,30 @@ Dein Schritt bald: ${a.mensch_spaeter}` : text);
       { aufrufer: this.w.aufrufer, starte: (s) => this.w.starte(s), heute: () => new Date(this.w.jetzt()).toISOString().slice(0, 10) },
     );
     this.ereignis(ep.nr, r.gepostet ? `Lernschleife: ${r.vorschlaege} Vorschlag/Vorschläge an #${issue}` : `Lernschleife ohne Kommentar: ${r.fehler ?? 'Kommentar nicht gepostet'}`);
+    if (r.skills.length) this.lernKartenMerken(ep.nr, r.skills);
+  }
+
+  /** #282: proposals for the skills become cards "Issue in agent-skills anlegen?"; the text is cleaned now, so the card shows what would leave */
+  lernKartenMerken(nr: number, vorschlaege: Vorschlag[]): void {
+    const zeit = new Date(this.w.jetzt()).toISOString();
+    const ziel = this.adapter.skills_repo;
+    const neu = vorschlaege.map((v, i) => ({ id: `${nr}-${Date.parse(zeit)}-${i}`, epic: nr, ziel, zeit, ...skillIssue(v, zeit.slice(0, 10), ziel, this.e.forge) }));
+    this.z.lernKarten = [...(this.z.lernKarten ?? []), ...neu].slice(-20);
+    this.geaendert = true;
+    this.ereignis(nr, `Lernschleife: ${neu.length} Vorschlag/Vorschläge für die Skills als Karte auf der Brücke, kein Issue vor dem Klick`);
+  }
+
+  /** #282: the click at the card: the issue goes to the skills repository with the cleaned text of the card, then the card goes; a refusal of the forge keeps it */
+  lernIssueAnlegen(h: BrueckenHandlung): void {
+    const k = (this.z.lernKarten ?? []).find((x) => x.id === h.text);
+    if (!k) return this.ereignis(h.epic || null, 'Lern-Issue über die Brücke: diese Karte gibt es nicht mehr, nichts zu tun');
+    try {
+      const nr = githubZugriff(this.w.aufrufer, k.ziel).anlegen(k.titel, k.text, [TRIAGE_LABEL]);
+      this.z.lernKarten = this.z.lernKarten!.filter((x) => x.id !== k.id);
+      this.ereignis(k.epic, `Issue #${nr} in ${k.ziel} angelegt (über die Brücke): ${k.titel}`);
+    } catch (e) {
+      this.ereignis(k.epic, `Issue in ${k.ziel} nicht angelegt: ${fehlerText(e)}; die Karte bleibt`);
+    }
   }
 
   /**

@@ -294,6 +294,8 @@ def tafel(projekte: list[dict], stufen_seit: dict, antworten: list[dict], jetzt:
     braucht, laeufe, schlange_karten, bereit, erledigt, ereignisse, rest = [], [], [], [], [], [], []
     # #243: the person's steps the admiral announced, and what the fleet repairs itself (yellow, never an alarm)
     bald, selbst = [], []
+    # #282: the proposals of the learning loop for the skills, each a card with the issue as it will be created
+    lern = []
     liste, rechner, konten, lager = [], {}, {}, []
     missionen_je: dict[str, list[dict]] = {}
     sitzungen = {}
@@ -334,6 +336,8 @@ def tafel(projekte: list[dict], stufen_seit: dict, antworten: list[dict], jetzt:
                 offen_h[(h['epic'], HANDLUNG_GRUPPE[h['art']], h['nr'], h['seit'])] = h
         # #243: "Erledigt" on its way, by the key of its cause or step
         offen_erl = {h['text']: h for h in handlungen if h['forge'] == forge and not h['quittiert'] and h['art'] == 'erledigt'}
+        # #282: "Issue anlegen" on its way, by the id of its card
+        offen_lern = {h['text']: h for h in handlungen if h['forge'] == forge and not h['quittiert'] and h['art'] == 'lern_issue'}
         # #154: the update on its way to the driver (the button waits for it)
         liste[-1]['einspielen'] = _handlung(offen_h.get((0, 'einspielen', None, None)))
         # #125: linking the forge on its way to the machine
@@ -548,6 +552,8 @@ def tafel(projekte: list[dict], stufen_seit: dict, antworten: list[dict], jetzt:
         liste[-1]['epics'] = karte
         for s in b.get('bald', []):
             bald.append({'forge': forge, 'repo': kurz, 'id': f"bald:{forge}#{s['id']}", 'schluessel': f"bald:{s['id']}", 'epic': s['epic'], 'titel': epics.get(s['epic'], {}).get('titel', ''), 'issueUrl': f"{url}/issues/{s['epic']}" if url else None, 'kurz': s['kurz'], 'warum': s.get('warum', ''), 'zeit': s['zeit'], 'aktiv': aktiv, 'erledigt': _handlung(offen_erl.get(f"bald:{s['id']}"))})
+        for k in b.get('lernKarten', []):
+            lern.append({'forge': forge, 'repo': kurz, 'id': f"lern:{forge}#{k['id']}", 'kartenId': k['id'], 'epic': k['epic'], 'issueUrl': f"{url}/issues/{k['epic']}" if url else None, 'ziel': k['ziel'], 'titel': k['titel'], 'text': k['text'], 'zeit': k['zeit'], 'aktiv': aktiv, 'anlegen': _handlung(offen_lern.get(k['id'])), 'verwerfen': _handlung(offen_erl.get(f"lern:{k['id']}"))})
         # #61: released epics outside the deployment, to take in; the driver checks the forge again
         if b.get('triage'):
             lager.append(frachtraum(b, forge, kurz, url, aktiv, veraltet, offen_h, jetzt))
@@ -590,6 +596,9 @@ def tafel(projekte: list[dict], stufen_seit: dict, antworten: list[dict], jetzt:
                 x = {**x, 'epic': None, 'titel': titel, 'wert': z['wert']}
             elif h['art'] in ('forge_verknuepfen', 'projekt_entfernen'):
                 x = {**x, 'epic': None}
+            elif h['art'] == 'lern_issue':
+                # #282: the id of the card is no news for the person
+                x = {**x, 'text': None}
             elif h['art'] == 'projekt_hinzufuegen':
                 # #126: the folder by its name only, as in the logbook; a link by owner/name
                 z = json.loads(h['text'])
@@ -657,6 +666,7 @@ def tafel(projekte: list[dict], stufen_seit: dict, antworten: list[dict], jetzt:
         'konten': sorted(({**k, 'missionen': sorted(missionen_je[k['konto']], key=lambda m: -((m.get('woche') or {}).get('summe') or 0)) or None} for k in konten.values()), key=lambda k: k['konto']),
         'braucht': braucht,
         'bald': sorted(bald, key=lambda s: s['zeit']),
+        'lern': sorted(lern, key=lambda s: s['zeit']),
         'unterwegs': {'laeufe': laeufe, 'schlange': schlange_karten, 'bereit': bereit, 'selbst': selbst, 'rest': rest},
         'erledigt': erledigt,
         'ereignisse': ereignisse[:40],

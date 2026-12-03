@@ -784,6 +784,7 @@
   "klonAngebot": { "gitea": [], "eltern": "~\\git" },
   "adapterLuecken": [],
   "bald": [{"id": "39-1763647200000-0", "epic": 39, "kurz": "#41 dockt erst an, wenn config/flotte.json auf main liegt.", "warum": "Admiral zu Frage 2: Darf #41 vor der Konfigurationsdatei andocken?", "zeit": "2026-11-20T13:40:00Z"}],
+  "lernKarten": [{"id": "39-1763647200000-0", "epic": 39, "ziel": "interias/agent-skills", "titel": "Mission-Skill: Port vor dem Start nennen", "text": "Vorschlag der Lernschleife aus einem Lauf der Flotte, 2026-11-20; angelegt auf Freigabe des Menschen über die Brücke.\n\nUrsache: Ein Lauf startete auf einem belegten Port.\nForm: skilltext\nUmsetzung: ein Satz in mission/SKILL.md\nDafür entfällt: nichts", "zeit": "2026-11-20T14:00:00Z"}],
   "version": {
     "commit": "698cb10f3a2e4d5c6b7a8f9e0d1c2b3a4f5e6d7c",
     "datum": "2026-11-22T21:14:00+01:00",

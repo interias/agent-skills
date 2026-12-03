@@ -434,9 +434,16 @@ def erzeuge(e: Einstellung | None = None) -> FastAPI:
             grund = einstellung_pruefen(liste, z['name'], z['wert'], andere)
             if grund:
                 raise HTTPException(422, grund)
+        elif h.art == 'lern_issue':
+            # #282: a card of the learning loop still in the report; the driver creates the issue and checks again
+            if not any(k['id'] == h.text and k['epic'] == h.epic for k in b.get('lernKarten', [])):
+                raise HTTPException(404, 'Diese Karte meldet der Treiber nicht mehr.')
         elif h.art == 'erledigt':
             # #243: a step of the admiral's still in the report, or the cause a mission of the card carries now
-            if h.text.startswith('bald:'):
+            if h.text.startswith('lern:'):
+                if not any(k['id'] == h.text[5:] and k['epic'] == h.epic for k in b.get('lernKarten', [])):
+                    raise HTTPException(404, 'Diese Karte meldet der Treiber nicht mehr.')
+            elif h.text.startswith('bald:'):
                 if not any(s['id'] == h.text[5:] and s['epic'] == h.epic for s in b.get('bald', [])):
                     raise HTTPException(404, 'Diesen Schritt meldet der Treiber nicht mehr.')
             elif ep is None or (ep.get('ursache') or {}).get('schluessel') != h.text:
