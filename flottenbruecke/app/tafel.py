@@ -551,7 +551,13 @@ def tafel(projekte: list[dict], stufen_seit: dict, antworten: list[dict], jetzt:
         karte.sort(key=lambda k: (6 if k['aufgegeben'] else KARTE_RANG.get(k['stufe'], 5), not k['prio'], k['nr']))
         liste[-1]['epics'] = karte
         for s in b.get('bald', []):
-            bald.append({'forge': forge, 'repo': kurz, 'id': f"bald:{forge}#{s['id']}", 'schluessel': f"bald:{s['id']}", 'epic': s['epic'], 'titel': epics.get(s['epic'], {}).get('titel', ''), 'issueUrl': f"{url}/issues/{s['epic']}" if url else None, 'kurz': s['kurz'], 'warum': s.get('warum', ''), 'zeit': s['zeit'], 'aktiv': aktiv, 'erledigt': _handlung(offen_erl.get(f"bald:{s['id']}"))})
+            karte_bald = {'forge': forge, 'repo': kurz, 'id': f"bald:{forge}#{s['id']}", 'schluessel': f"bald:{s['id']}", 'epic': s['epic'], 'titel': epics.get(s['epic'], {}).get('titel', ''), 'issueUrl': f"{url}/issues/{s['epic']}" if url else None, 'kurz': s['kurz'], 'warum': s.get('warum', ''), 'zeit': s['zeit'], 'art': s.get('art'), 'aktiv': aktiv, 'erledigt': _handlung(offen_erl.get(f"bald:{s['id']}"))}
+            if not s.get('art'):
+                bald.append(karte_bald)
+                continue
+            # #278: what stays after a docking (a step of the PR, a hand_paths file, a failed nach_merge) waits for the person: a card of Braucht dich, counted and pushed
+            seit = zeit(s['zeit'])
+            braucht.append({**basis(s['epic']), **karte_bald, 'art': 'schritt', 'schritt': s['art'], 'id': f"schritt:{forge}#{s['id']}", 'seit': seit.isoformat() if seit else None, 'wartetS': int((jetzt - seit).total_seconds()) if seit else None, 'ganzerLauf': False})
         for k in b.get('lernKarten', []):
             lern.append({'forge': forge, 'repo': kurz, 'id': f"lern:{forge}#{k['id']}", 'kartenId': k['id'], 'epic': k['epic'], 'issueUrl': f"{url}/issues/{k['epic']}" if url else None, 'ziel': k['ziel'], 'titel': k['titel'], 'text': k['text'], 'zeit': k['zeit'], 'aktiv': aktiv, 'anlegen': _handlung(offen_lern.get(k['id'])), 'verwerfen': _handlung(offen_erl.get(f"lern:{k['id']}"))})
         # #61: released epics outside the deployment, to take in; the driver checks the forge again

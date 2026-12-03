@@ -62,6 +62,8 @@ export interface Adapter {
   merge: 'mensch' | 'nach_gate';
   /** commands after a merge, run in the main checkout (#14, stage 3) */
   nach_merge: string[];
+  /** #278: path patterns (as deploy.pfade of the Werft) whose files in the diff of a docked PR are a card "Braucht dich" by themselves */
+  hand_paths: string[];
   /** the collecting issue of the learning loop (Sparpaket, package 6); null: the loop only prints */
   lern_issue: number | null;
   /** #282: owner/name of the repository for the issues the learning loop proposes for the skills; a card of the bridge, created on the person's click */
@@ -109,6 +111,7 @@ export function liesAdapter(text: string): Adapter {
     main_branch: werte.get('main_branch')?.[0] ?? null,
     merge: werte.get('merge')?.[0] === 'nach_gate' ? 'nach_gate' : 'mensch',
     nach_merge: werte.get('nach_merge') ?? [],
+    hand_paths: werte.get('hand_paths') ?? [],
     lern_issue: Number(werte.get('lern_issue')?.[0]?.replace(/^#/, '')) > 0 ? Number(werte.get('lern_issue')![0].replace(/^#/, '')) : null,
     skills_repo: /^[\w.-]+\/[\w.-]+$/.test(werte.get('skills_repo')?.[0] ?? '') ? werte.get('skills_repo')![0] : SKILLS_REPO,
     gate_command: werte.get('gate_command')?.[0] ?? null,

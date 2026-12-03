@@ -35,7 +35,7 @@ Unter Windows muss die Firewall den Port im privaten Netz zulassen, damit das Ha
 ## Meldungen: „Braucht dich“ am Rechner und auf dem Handy
 
 Beides ist optional und getrennt abschaltbar (#37). Es meldet sich nur die Ebene „Braucht dich“: eine neue
-offene Frage, eine neu blockierte oder abgebrochene Mission, eine neue Ursache, die dich braucht (main rot), je
+offene Frage, eine neu blockierte oder abgebrochene Mission, eine neue Ursache, die dich braucht (main rot), ein neuer Schritt nach dem Andocken, je
 Ereignis einmal; mehrere aus demselben Bericht des Treibers kommen als eine Meldung mit der Zahl. Inhalt ist, was
 die Karte sagt: die Kurzzeile und dein Schritt mit den Missionen, die er hält (`main ist rot: … → main reparieren
 … · hält #548`), bei einer Frage die Frage in einem Satz und die Empfehlung; nie Lage, Log, Pfade oder Transkript.
@@ -235,8 +235,10 @@ Drei Ebenen, sortiert danach, was du tun musst:
    den Link zum Issue auf. Ist main allein rot, warten die Missionen in der Schlange auf einer Karte und laufen
    von selbst weiter, sobald main grün ist. **Erledigt** lässt den Treiber nachprüfen: Besteht die Ursache noch,
    sagt die Karte in einem Satz warum, sonst reiht er neu ein. Eine Frage zeigt ihren Satz, die Optionen mit der
-   Empfehlung und „Andere Antwort …“, Lage und Begründung zugeklappt. Gelb danach, nicht gezählt: **Dein
-   Schritt bald** aus einer Entscheidung des Admirals, mit „Erledigt“. Bild:
+   Empfehlung und „Andere Antwort …“, Lage und Begründung zugeklappt. Ein **Schritt nach dem Andocken**
+   (#278: Zeile des PR-Abschnitts, Datei aus `hand_paths`, fehlgeschlagenes `nach_merge`) ist eine Karte wie diese:
+   gezählt, einmal gepusht, mit „Erledigt“. Gelb danach, nicht gezählt: **Dein Schritt bald** aus einer
+   Entscheidung des Admirals, mit „Erledigt“. Bild:
    [`doku/braucht-dich-1440.png`](doku/braucht-dich-1440.png), [`doku/braucht-dich-390.png`](doku/braucht-dich-390.png).
 2. **Unterwegs** — Läufe und Andock-Schlange als Karten. Je Lauf ein Lebenszeichen: Puls, „letzter
    Schritt vor N min“ und eine Leiste bis zur Leerlauf-Grenze (gelb ab der Hälfte, rot kurz davor,

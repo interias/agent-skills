@@ -447,6 +447,47 @@ describe('Flottenbrücke (#28)', () => {
     }
   }, T);
 
+  it('#278: a failed nach_merge is a card on the bridge (art nach_merge); "Erledigt" takes it away and the state keeps that', async () => {
+    const b = await attrappe(() => null, { handlung: (x) => (x.bald?.some((k) => k.art === 'nach_merge') ? { epic: x.bald[0].epic, art: 'erledigt', text: `bald:${x.bald[0].id}` } : null) });
+    try {
+      const t = aufbau({ adapter: 'merge: nach_gate\ngate_command: gate voll\nnach_merge:\n  - npm run deploy:lokal', nachMerge: 1 });
+      const buch = drehbuch([lauf(3, [...gateGefahren(), { text: ende(3, 13) }]), lauf(4, [{ warte: 3000 }, ...gateGefahren(), { text: ende(4, 14) }])]);
+      const z = await fahre(t.einstellung(buch, [3, 4], { bruecke: b.url }), t.welt);
+      expect(b.berichte.find((x) => x.bald.length)!.bald[0]).toMatchObject({ epic: 3, art: 'nach_merge', kurz: 'nach_merge Exit 1: npm run deploy:lokal.' });
+      expect(z.bald!.filter((k) => k.epic === 3)).toEqual([]);
+      expect(z.ereignisse.some((e) => /Schritt nach dem Andocken erledigt \(über die Brücke\)/.test(e.text))).toBe(true);
+    } finally {
+      await b.zu();
+    }
+  }, T);
+
+  it('#278: a mission that goes back to waiting (requeued behind an open predecessor) drops the step of the admiral, but keeps the step after a docking', async () => {
+    const bodies: Record<number, string> = { 3: '## Betroffene Module\n- a', 4: '## Betroffene Module\n- b' };
+    const b = await attrappe(() => null, {
+      handlung: (x) => {
+        if (x.epics.find((e) => e.nr === 3)?.stufe !== 'blockiert') return null;
+        bodies[3] = '> **Reihenfolge:** nach #4\n\n## Betroffene Module\n- a';
+        return { epic: 3, art: 'einreihen' };
+      },
+    });
+    try {
+      const t = aufbau({ bodies, signale: { 'wartet-3': /^#3 neu eingereiht .*Vorgänger #4 noch nicht angedockt, wartet/ } });
+      const z0 = leer(t.repo);
+      const schritt = { epic: 3, warum: 'x', zeit: '2026-12-01T10:00:00.000Z' };
+      Object.assign(z0, { bald: [{ ...schritt, id: '3-1-0', kurz: 'Bilder hochladen.' }, { ...schritt, id: '3-2-1', kurz: 'Migration fahren.', art: 'andocken' }] });
+      schreibeZustand(flotteDir(t.repo), z0);
+      const abgemeldet = { zeile: { type: 'result', subtype: 'success', is_error: true, result: 'Please run /login' } };
+      const buch = drehbuch([lauf(3, [abgemeldet], 1), lauf(4, [{ signal: 'wartet-3' }, { text: ende(4, 14) }]), lauf(3, [{ text: ende(3, 13) }])]);
+      const z = await fahre(t.einstellung(buch, [3, 4], { bruecke: b.url, maxDauerMs: 120_000 }), t.welt);
+      expect(z.epics['3'].stufe).toBe('fertig');
+      expect(z.bald!.map((k) => k.kurz)).toEqual(['Migration fahren.']);
+      expect(z.ereignisse.some((e) => e.epic === 3 && /Dein Schritt bald entfällt.*Bilder hochladen/.test(e.text))).toBe(true);
+      expect(z.ereignisse.some((e) => /entfällt.*Migration fahren/.test(e.text))).toBe(false);
+    } finally {
+      await b.zu();
+    }
+  }, T);
+
   it('a blocked epic requeued on the bridge: the run continues where it stopped; fetched twice it acts once', async () => {
     const b = await attrappe(() => null, { handlung: (x) => (x.epics.find((e) => e.nr === 3)?.stufe === 'blockiert' ? { epic: 3, art: 'einreihen' } : null), handlungDoppelt: true });
     try {

@@ -26,6 +26,7 @@ import { auftragAusfuehren, ohneMissionsziel, TRIAGE_LABEL } from '../auftrag/au
 import { LERN_MARKE, type LernKarte, lernStellung, skillIssue, type Vorschlag } from '../lernen.ts';
 import { GESCHLOSSEN, LERN_THEMA, missionszielAngelegt, missionszielFehlt, offeneFragen, TRIAGE_FRAGE_MARKE, TRIAGE_MARKE, wartetAufAntwort, type Ticket } from '../triage.ts';
 import { admiralArgs, admiralAuftrag, admiralWerkzeuge, antwortenAus, LAUF_VERBOTEN, laufWerkzeuge } from './admiral.ts';
+import { handschritteAus, mergeDateien, musterTreffer } from './handschritte.ts';
 import { folgeauftraegeAus, kommentar, logbuchBody, logbuchFinden, logbuchSchreiben, missionAbschliessen, prZustand } from './forge.ts';
 import { adapterText, fehlerText, type ForgeZugriff, forgeRepoFuer, type Issue, zugriffFuer } from '../forge/zugriff.ts';
 import { githubZugriff } from '../forge/github.ts';
@@ -2253,9 +2254,9 @@ Dein Schritt bald: ${a.mensch_spaeter}` : text);
 
   /** "Dein Schritt bald" of a mission that no longer waits for it: docked, parked with its own card, or waiting */
   baldWeg(nr: number): void {
-    const weg = (this.z.bald ?? []).filter((b) => b.epic === nr);
+    const weg = (this.z.bald ?? []).filter((b) => b.epic === nr && !b.art);
     if (!weg.length) return;
-    this.z.bald = this.z.bald!.filter((b) => b.epic !== nr);
+    this.z.bald = this.z.bald!.filter((b) => b.epic !== nr || b.art);
     for (const b of weg) this.ereignis(nr, `Dein Schritt bald entfällt, die Mission wartet nicht mehr darauf: ${b.kurz}`);
   }
 
@@ -4277,7 +4278,7 @@ Dein Schritt bald: ${a.mensch_spaeter}` : text);
       const id = text.slice(5);
       const vorher = this.z.bald ?? [];
       this.z.bald = vorher.filter((b) => b.id !== id);
-      return this.ereignis(h.epic || null, this.z.bald.length < vorher.length ? `Dein Schritt bald erledigt (über die Brücke): ${vorher.find((b) => b.id === id)!.kurz}` : 'Erledigt über die Brücke: dieser Schritt steht nicht mehr an');
+      return this.ereignis(h.epic || null, this.z.bald.length < vorher.length ? `${vorher.find((b) => b.id === id)!.art ? 'Schritt nach dem Andocken' : 'Dein Schritt bald'} erledigt (über die Brücke): ${vorher.find((b) => b.id === id)!.kurz}` : 'Erledigt über die Brücke: dieser Schritt steht nicht mehr an');
     }
     const ep = this.epic(h.epic);
     const u = ep?.ursache;
@@ -4784,7 +4785,11 @@ Dein Schritt bald: ${a.mensch_spaeter}` : text);
       const r = await this.w.langsam('pwsh', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', befehl], { cwd: this.e.repo, timeoutMs: 30 * 60_000 });
       // D21: reported, cleanup still runs
       this.ereignis(ep.nr, r.code ? `nach_merge fehlgeschlagen (Exit ${r.code}): ${befehl}` : `nach_merge: ${befehl}`);
-      if (r.code) this.w.melde(`FEHLER nach_merge #${ep.nr}: ${befehl}: ${(r.stderr || r.stdout).trim().slice(-500)}`);
+      if (r.code) {
+        this.w.melde(`FEHLER nach_merge #${ep.nr}: ${befehl}: ${(r.stderr || r.stdout).trim().slice(-500)}`);
+        // #278: not only an event: a card the person can see and tick off
+        this.handSchrittMerken(ep.nr, 'nach_merge', `nach_merge Exit ${r.code}: ${befehl}`, `nach_merge fehlgeschlagen (Exit ${r.code}): ${(r.stderr || r.stdout).trim().split(/\r?\n/).pop()?.slice(0, 150) ?? ''}`);
+      }
     }
     if (ep.worktreeSelbst) {
       const d = await this.w.langsam('pwsh', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', join(this.e.skripte, 'worktree.ps1'), '-Action', 'Down', '-RepoRoot', this.e.repo, '-Package', `epic-${ep.nr}`], { cwd: this.e.repo, timeoutMs: 15 * 60_000 });
@@ -4795,12 +4800,54 @@ Dein Schritt bald: ${a.mensch_spaeter}` : text);
     await this.forgeBranchesWeg(ep);
     ep.notiz = `PR #${ep.pr} angedockt`;
     this.missionAbschliessen(ep);
+    this.handschritte(ep);
     // the docked stage on disk before issues are created: a crash in between does not dock (and create) them again
     this.speichern();
     await this.folgeauftraege(ep);
     this.epicMessen(ep);
     const lernIssue = this.lernIssue();
     if (lernIssue && ep.pr) this.nebenbei(this.lernschleife(ep, ep.pr, lernIssue));
+  }
+
+  /**
+   * #278: what stays for the person after the docking becomes cards "Braucht dich": a step per line of the section
+   * "Nach dem Andocken" of the PR, and a card per pattern of the adapter's hand_paths that files of the merge meet.
+   * Before the docked stage is saved; a step already in the state is not added again.
+   */
+  handschritte(ep: FlottenEpic): void {
+    if (!ep.pr) return;
+    let info: PrInfo;
+    try {
+      info = this.prLesen(ep.pr, ['headRefName', 'baseRefName', 'headRefOid', 'body']);
+    } catch {
+      return this.ereignis(ep.nr, `Handschritte aus PR #${ep.pr} nicht gelesen: Forge nicht lesbar; der Abschnitt steht im PR`);
+    }
+    for (const schritt of handschritteAus(info.body ?? '')) this.handSchrittMerken(ep.nr, 'andocken', schritt, `Abschnitt „Nach dem Andocken“ im PR #${ep.pr}`);
+    if (!this.adapter.hand_paths.length) return;
+    // no Andock-Commit (a squash or rebase by hand): the forge's list of the files of the PR
+    let dateien = mergeDateien((...a) => this.w.aufrufer('git', ['-C', this.e.repo, ...a]), info.baseRefName, info.headRefOid);
+    if (!dateien) {
+      try {
+        dateien = this.forge.prDateien(ep.pr);
+      } catch (e) {
+        return this.ereignis(ep.nr, `hand_paths: Andock-Commit von PR #${ep.pr} nicht gefunden (Squash, Rebase?) und die Dateiliste der Forge nicht lesbar (${fehlerText(e).slice(0, 120)}), die Pfade sind nicht geprüft`);
+      }
+    }
+    for (const t of musterTreffer(this.adapter.hand_paths, dateien)) {
+      this.handSchrittMerken(ep.nr, 'andocken', `Dateien im Diff treffen ${t.muster}`, `Adapter hand_paths ${t.muster}: ${t.dateien.slice(0, 5).join(', ')}${t.dateien.length > 5 ? ` und ${t.dateien.length - 5} weitere` : ''}`);
+    }
+  }
+
+  /** #278: a card of what stays after a docking, a step of "Dein Schritt bald" marked by art; the same one is kept once */
+  handSchrittMerken(nr: number, art: 'andocken' | 'nach_merge', schritt: string, warum: string): void {
+    const zeit = new Date(this.w.jetzt()).toISOString();
+    const voll = ohnePfade(schritt);
+    const kurz = kurzzeile([voll, art === 'nach_merge' ? 'Ein Befehl nach dem Andocken ist fehlgeschlagen' : 'Ein Schritt nach dem Andocken steht an']);
+    const grund = (kurz.length < voll.length ? `${voll} (${ohnePfade(warum)})` : ohnePfade(warum)).slice(0, 300);
+    if ((this.z.bald ?? []).some((b) => b.epic === nr && b.art === art && b.kurz === kurz && b.warum === grund)) return;
+    this.z.bald = [...(this.z.bald ?? []), { id: `${nr}-${Date.parse(zeit)}-${(this.z.bald ?? []).length}`, epic: nr, kurz, warum: grund, zeit, art }];
+    this.geaendert = true;
+    this.ereignis(nr, `Nach dem Andocken: ${kurz}`);
   }
 
   /**

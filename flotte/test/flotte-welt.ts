@@ -62,6 +62,8 @@ export interface Optionen {
   cleanup?: () => { code: number; stdout: string; stderr: string };
   /** worktree.ps1 -Action Up/Down: stdout; without it Up and Down count as CleanupStale */
   worktree?: (aktion: string, args: string[], env: Record<string, string> | undefined) => string;
+  /** #278: the files of a PR as the forge lists them (`gh pr view --json files`); without it that read fails */
+  prDateien?: (pr: number) => string[];
   /** #203: `gh pr list --head <branch>` per branch; default: no pull request */
   prListe?: (branch: string) => { number: number; state: string }[] | null;
   /** the forge's open issues with ready-for-agent and with epic, per call (without --epics) */
@@ -158,6 +160,7 @@ export function aufbau(o: Optionen = {}) {
       p.logbuch.push(opts?.eingabe ?? '');
       return ok();
     }
+    if (a === 'pr' && b === 'view' && args.includes('files')) return o.prDateien ? ok(JSON.stringify({ files: o.prDateien(nr).map((path) => ({ path })) })) : { code: 1, stdout: '', stderr: 'nicht lesbar' };
     // #272: the body for follow-up orders and the merge time of a mission with Reste come from here too, not counted as a look at the state
     if (a === 'pr' && b === 'view' && (args.join(' ').includes('headRefName') || args.includes('body') || args.includes('mergedAt'))) return ok(JSON.stringify({ state: 'OPEN', ...(o.prInfo?.(nr) ?? { headRefName: `epic/${nr - 10}-x`, baseRefName: 'main', headRefOid: `bbbbbbbb${'2'.repeat(32)}`, body: GATE_BODY }) }));
     if (a === 'pr' && b === 'list' && args.includes('--head')) {
