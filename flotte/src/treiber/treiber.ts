@@ -43,6 +43,7 @@ import { schreibeTafel } from './tafel.ts';
 import { type BerichtEinstellung, EINSTELLUNGEN, type EinstellungName, type Herkunft, istName, lies as liesEinstellung, LERN_OHNE_ISSUE, NAMEN, NUR_NACH_GATE, setze as setzeEinstellung, START_PARAMETER, type Stellung, type Wert, wirksameStellung, type WirksameStellung, zeige } from './einstellungen.ts';
 import { aufruf as meldungsAufruf, empfehlungText, ereignisse as meldungsEreignisse, inhalt as meldungsInhalt } from './meldung.ts';
 import { EINGESPIELT, type Eingespielt, einspielen, liesStand, type MainStand, mainStand, mitSperre, HUELLE, NEUSTART, neustarten, type SkillStand, STAND_MS } from './stand.ts';
+import { stufeWechseln, wechselPruefen } from './stufenwechsel.ts';
 import { ableiten, type AgentEintrag, aufrufeOhnePaket, belegt, eintraegeAus, fuegeAn, gateLauf, kinderAusBetreff, specAusBetreff } from '../werkzeuge/detail.ts';
 import { getroffen, liesMessungen, type Messung, paketeAusLogs, prognoseBacklog, prognoseEpic, schreibeMessung, type Spanne, stand as prognoseStand } from '../werkzeuge/prognose.ts';
 import { FREIGEBEN, haltKurz, liesHalt, liesNachtlauf, type NachtErgebnis, ohnePfade, type SchlangeHalt } from '../befehle/nachtlauf.ts';
@@ -1420,7 +1421,8 @@ class Treiber {
         const ep = this.epic(b.nr);
         if (ep.stufe !== 'blockiert' || toter(b.nach) || !(ep.kaskade || (!ep.haltUrsache && /^Vorgänger #\d+ ist /.test(ep.notiz)))) continue;
         const vor = /#(\d+)/.exec(ep.notiz)?.[1];
-        Object.assign(ep, { stufe: 'wartend', kaskade: false, notiz: '' });
+        stufeWechseln(ep, 'wartend');
+        Object.assign(ep, { kaskade: false, notiz: '' });
         this.ereignis(b.nr, `wieder eingereiht: Vorgänger #${vor ?? b.nach[0]} ist nicht mehr blockiert`);
         geaendert = true;
       }
@@ -1430,7 +1432,7 @@ class Treiber {
       const ep = this.epic(b.nr);
       const tot = toter(b.nach);
       if (ep.stufe === 'wartend' && tot) {
-        ep.stufe = 'blockiert';
+        stufeWechseln(ep, 'blockiert');
         ep.kaskade = true;
         ep.notiz = `Vorgänger #${tot} ist ${stufeText(this.epic(tot).stufe)}`;
         this.ereignis(b.nr, ep.notiz);
@@ -1720,7 +1722,7 @@ class Treiber {
 
   halt(ep: FlottenEpic, stufe: 'blockiert' | 'abgebrochen', grund: string, amIssue = false): void {
     this.loslassen(ep.nr);
-    ep.stufe = stufe;
+    stufeWechseln(ep, stufe);
     ep.notiz = grund.split('\n')[0];
     ep.haltUrsache = null;
     ep.mensch = null;
@@ -2015,11 +2017,18 @@ Dein Schritt bald: ${a.mensch_spaeter}` : text);
       ep.notiz = '';
       ep.auftrag = { resume: true, text: ep.festgehalten ?? this.an(a.epic, 'weiter') };
       ep.festgehalten = null;
-    } else if (!this.laufend.has(a.epic) && !ep.auftrag && ep.stufe === 'pr') {
-      ep.stufe = 'laeuft';
-      ep.auftrag = { resume: true, text: this.an(a.epic, 'Arbeite die geparkten Pakete ab, dann FLOTTE-ENDE.') };
-    }
+    } else this.paketeWeiter(ep);
     return true;
+  }
+
+  /**
+   * Answers to parked packages of a mission at its PR go to the run. #279: not while it docks (the queue's head):
+   * they wait in nachzureichen, the docking ends in pr, gemergt or with the run, and kopf hands them on after it.
+   */
+  paketeWeiter(ep: FlottenEpic): void {
+    if (this.laufend.has(ep.nr) || ep.auftrag || ep.stufe !== 'pr' || this.mergesOffen.has(ep.nr)) return;
+    ep.stufe = 'laeuft';
+    ep.auftrag = { resume: true, text: this.an(ep.nr, 'Arbeite die geparkten Pakete ab, dann FLOTTE-ENDE.') };
   }
 
   /** Open questions stored without options, from a run that wrote them into the text: read again from the wording. */
@@ -2140,7 +2149,7 @@ Dein Schritt bald: ${a.mensch_spaeter}` : text);
     // a given-up mission whose issue stays open comes back only through einreihen, which lifts the giving up
     if (!['blockiert', 'abgebrochen'].includes(ep.stufe) || (ep.aufgegebenAm && h.art !== 'einreihen')) return this.ereignis(h.epic, `Handlung ${h.art} über die Brücke: Mission ist ${ep.aufgegebenAm ? 'aufgegeben' : stufeText(ep.stufe)}, nichts zu tun`);
     if (h.art === 'aufgeben') {
-      ep.stufe = 'abgebrochen';
+      stufeWechseln(ep, 'abgebrochen');
       ep.aufgegebenAm = jetzt;
       ep.auftrag = null;
       ep.notiz = 'aufgegeben vom Menschen';
@@ -2164,13 +2173,13 @@ Dein Schritt bald: ${a.mensch_spaeter}` : text);
       return this.wartenAuf(ep, vor, 'neu eingereiht vom Menschen (über die Brücke)', bedingt);
     }
     if (ep.sitzung && ep.konto) {
-      ep.stufe = 'laeuft';
+      stufeWechseln(ep, 'laeuft');
       // #54: questions of the run still without an answer are said to be open, never decided by the run
       const offen = this.z.fragen.filter((f) => f.epic === ep.nr && !f.beantwortet).map((f) => `${f.nr}. ${f.frage || 'Block nicht zerlegbar'}`);
       const fragen = offen.length ? `\nOffen und ohne Antwort des Menschen:\n${offen.join('\n')}\nEntscheide sie nicht selbst. Stelle sie im nächsten FLOTTE-FRAGE erneut.` : '';
       ep.auftrag = { resume: true, text: this.an(ep.nr, `Der Mensch hat deine Mission nach der Blockade neu eingereiht. Grund der Blockade war: ${grund}. Setze an derselben Stelle fort und beende den Zug mit FLOTTE-FRAGE oder FLOTTE-ENDE. ${this.blockForm(ep.nr)}${fragen}`) };
     } else {
-      ep.stufe = 'wartend';
+      stufeWechseln(ep, 'wartend');
       ep.konto = null;
       ep.auftrag = null;
     }
@@ -2258,7 +2267,8 @@ Dein Schritt bald: ${a.mensch_spaeter}` : text);
     this.loslassen(ep.nr);
     this.baldWeg(ep.nr);
     const worauf = `wartet auf ${m.ref ?? 'dich'}`;
-    Object.assign(ep, { stufe: 'blockiert', notiz: `geparkt, ${worauf}`, haltUrsache: 'Mensch', haltGrund: `FLOTTE-ENDE ohne Pull Request, geparkt: ${m.text}`, haltZeit: new Date(this.w.jetzt()).toISOString(), aufgegebenAm: null, mensch: m });
+    stufeWechseln(ep, 'blockiert');
+    Object.assign(ep, { notiz: `geparkt, ${worauf}`, haltUrsache: 'Mensch', haltGrund: `FLOTTE-ENDE ohne Pull Request, geparkt: ${m.text}`, haltZeit: new Date(this.w.jetzt()).toISOString(), aufgegebenAm: null, mensch: m });
     this.ereignis(ep.nr, `geparkt, ${worauf}: ${m.text}`);
     kommentar(this.forge, ep.nr, `**Flotte (${this.e.admiralName})** — Mission geparkt, wartet auf den Menschen.\n\nDein Schritt: ${m.text}\nDanach die Mission auf der Brücke neu einreihen.`);
   }
@@ -2267,7 +2277,8 @@ Dein Schritt bald: ${a.mensch_spaeter}` : text);
   wartenAuf(ep: FlottenEpic, vor: number[], anlass: string, bedingt: number[] = []): void {
     this.loslassen(ep.nr);
     this.baldWeg(ep.nr);
-    Object.assign(ep, { stufe: 'wartend', konto: null, auftrag: null, sitzung: null, notiz: vor.length || bedingt.length ? wartetText(vor, bedingt) : '' });
+    stufeWechseln(ep, 'wartend');
+    Object.assign(ep, { konto: null, auftrag: null, sitzung: null, notiz: vor.length || bedingt.length ? wartetText(vor, bedingt) : '' });
     const offen = [...(vor.length ? [`Vorgänger ${nummernText(vor)} noch nicht angedockt`] : []), ...(bedingt.length ? [`Vorbedingung ${nummernText(bedingt)} noch offen`] : [])];
     this.ereignis(ep.nr, `${[anlass, ...offen].join(', ')}, ${offen.length ? 'wartet' : 'wartet auf einen Platz'}; die Sitzung ist verworfen`);
   }
@@ -2513,7 +2524,10 @@ Dein Schritt bald: ${a.mensch_spaeter}` : text);
     }
     this.e.epics = [...this.e.epics, nr];
     // #272: a mission with Reste taken in by the person runs anew, with a fresh branch and PR
-    if (ep?.stufe === 'rest_offen') this.z.epics[nr] = neuerLauf(ep);
+    if (ep?.stufe === 'rest_offen') {
+      wechselPruefen(ep.stufe, 'wartend', nr);
+      this.z.epics[nr] = neuerLauf(ep);
+    }
     this.z.epics[nr] ??= neuesEpic(nr);
     (this.z.aufgenommen ??= []).push(nr);
     this.freigegeben = this.freigegeben.filter((n) => n !== nr);
@@ -4072,6 +4086,7 @@ Dein Schritt bald: ${a.mensch_spaeter}` : text);
         .finally(() => {
           this.mergesOffen.delete(nr);
           this.kopfAktiv = null;
+          if (ep.nachzureichen?.length) this.paketeWeiter(ep);
           // #243: a mission held by a red base keeps its place and docks once the base is green
           if (!(ep.stufe === 'pr' && ep.ursache?.art === 'main_rot')) this.z.schlange = this.z.schlange.filter((n) => n !== nr);
           this.geaendert = true;
@@ -4538,7 +4553,7 @@ Dein Schritt bald: ${a.mensch_spaeter}` : text);
       if (ep.mergeVersuche > 2) return this.halt(ep, 'blockiert', `Andocken nach zwei Nachbesserungen weiter nicht möglich:\n\n${text}`);
       zaehler = `${ep.mergeVersuche} von 2`;
     }
-    ep.stufe = 'laeuft';
+    stufeWechseln(ep, 'laeuft');
     ep.auftrag = { resume: true, text: this.an(ep.nr, text) };
     this.ereignis(ep.nr, `zurück an den Lauf (${zaehler}), danach ans Ende der Schlange: ${text.split('\n')[0].slice(0, 160)}`);
   }
@@ -4751,7 +4766,7 @@ Dein Schritt bald: ${a.mensch_spaeter}` : text);
       } else if (pz.state === 'CLOSED') this.halt(ep, 'abgebrochen', `PR #${ep.pr} wurde ohne Andocken geschlossen`);
       else if (pz.mergeable === 'CONFLICTING' && !ep.konfliktGemeldet && !this.z.schlange.includes(ep.nr)) {
         ep.konfliktGemeldet = true;
-        ep.stufe = 'laeuft';
+        stufeWechseln(ep, 'laeuft');
         ep.prBereitGemeldet = false;
         ep.auftrag = { resume: true, text: this.an(ep.nr, `Dein Pull Request #${ep.pr} hat nach einem Andocken in die Basis einen Konflikt. Basis per \`git merge\` in den Missions-Worktree holen, nur mechanische Konflikte lösen (sonst FLOTTE-FRAGE), alle Suiten und die Andockprüfung neu, Andockblock in der PR-Beschreibung ersetzen. Dann FLOTTE-ENDE.`) };
         this.ereignis(ep.nr, `PR #${ep.pr} hat einen Konflikt: Auftrag an den Lauf`);
@@ -4760,7 +4775,7 @@ Dein Schritt bald: ${a.mensch_spaeter}` : text);
   }
 
   async nachMerge(ep: FlottenEpic): Promise<void> {
-    ep.stufe = 'gemergt';
+    stufeWechseln(ep, 'gemergt');
     ep.ursache = null;
     this.baldWeg(ep.nr);
     // #229: a person docked without answering the driver's question about it
@@ -4795,7 +4810,7 @@ Dein Schritt bald: ${a.mensch_spaeter}` : text);
    */
   missionAbschliessen(ep: FlottenEpic, nachlauf = false): void {
     if (!ep.pr || ep.abgeschlossen) {
-      if (ep.abgeschlossen || ep.stufe === 'gemergt') ep.stufe = 'fertig';
+      if (ep.abgeschlossen || ep.stufe === 'gemergt') stufeWechseln(ep, 'fertig');
       return;
     }
     // a docking of this driver whose labels did not all go (a Missionsziel unreadable, a removal refused) is
@@ -4810,9 +4825,10 @@ Dein Schritt bald: ${a.mensch_spaeter}` : text);
     }
     ep.abgeschlossen = was?.endgueltig ?? false;
     if (ep.abgeschlossen) {
-      Object.assign(ep, { stufe: 'fertig', rest: null });
+      stufeWechseln(ep, 'fertig');
+      ep.rest = null;
     } else {
-      ep.stufe = 'rest_offen';
+      stufeWechseln(ep, 'rest_offen');
       // unreadable: the Reste as known; the next look reads them again
       if (was) ep.rest = this.restMitZeit(ep, was.rest, nachlauf);
       ep.rest ??= [];
@@ -4852,6 +4868,7 @@ Dein Schritt bald: ${a.mensch_spaeter}` : text);
     const alt = ep.pr;
     this.loslassen(nr);
     this.z.schlange = this.z.schlange.filter((n) => n !== nr);
+    wechselPruefen(ep.stufe, 'wartend', nr);
     this.z.epics[nr] = neuerLauf(ep);
     if (!this.e.epics.includes(nr)) this.e.epics = [...this.e.epics, nr];
     this.ereignis(nr, `Rest ${frei.map((r) => `#${r.nr}`).join(', ')} wieder mit ${this.adapter.ready_label}: Mission neu eingereiht, frischer Missions-Branch und Pull Request (PR #${alt} bleibt angedockt)`);
