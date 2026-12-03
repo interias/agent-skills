@@ -110,7 +110,9 @@ Ein neues Ticket nur, wenn der Mensch gebraucht wird: ein Befund, der eine Entsc
   nicht, und kein Commit wird von selbst zurückgenommen
   ([`flotte/README.md`](../flotte/README.md), „Nachtlauf“).
 - **Die Lernschleife ist ab Werk aus**, je Projekt im Maschinenraum einschaltbar (mit PIN, nur mit `lern_issue`).
-  Eingeschaltet schreibt sie Vorschläge nur an das `lern_issue` des eigenen Projekts; an ein anderes Repository
-  (etwa agent-skills, wenn es nicht selbst das Projekt ist) geht nichts.
+  Eingeschaltet schreibt sie Vorschläge für das Projekt nur an das `lern_issue` des eigenen Projekts. Ein
+  Vorschlag für die Skills wird eine Karte auf der Brücke („Issue in agent-skills anlegen?“); an ein anderes
+  Repository (Adapter `skills_repo`, ab Werk agent-skills) geht erst etwas, wenn du die Karte freigibst, und dann
+  nur ein Issue mit bereinigtem Text (keine Pfade, keine Verbrauchswerte, keine Transkriptauszüge).
 - **Die Brücke steuert nichts** außer den Handlungen, die sie an den Treiber reicht; Antworten und Handlungen nur im
   LAN von einem gekoppelten Gerät (die PIN koppelt es), das Recht zu handeln gibt nur der Rechner selbst (#46), unterwegs optional über Tailscale mit denselben Rechten, Rechte vergeben aber nur am Rechner (ADR-0006, ADR-0007).

@@ -32,7 +32,7 @@ Projekt und kein Adapter angefasst werden muss.
 
 | Alt | Neu |
 |---|---|
-| `flotte epic <nr> …` | `flotte mission <nr> …` |
+| `flotte epic <nr> …` | entfallen: der Treiber fährt die Missionen; `flotte mission` bestand zeitweise und ist stillgelegt (#281) |
 | `--skill epic` (Standard) | `--skill mission` (Standard) |
 | `--merge-skript` mit Standard `epic/scripts/merge.ps1` | Standard `mission/scripts/merge.ps1` |
 

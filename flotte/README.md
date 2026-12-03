@@ -57,7 +57,12 @@ Grenzen selbst und lehnt einen ungültigen Wert mit einem Ereignis ab.
   Einschalten (Maschinenraum, Schalter an der Projektkarte, mit PIN, oder `--lernschleife an`) geht nur, wenn der
   Adapter `lern_issue` nennt; `lern_issue` sagt nur, wohin die Vorschläge gehen. Übergang: Ein Treiber, der schon
   vor dem Schalter lief und dessen Adapter `lern_issue` nennt, übernimmt einmalig „an“ (Ereignis `Lernschleife bleibt
-  an: …`). Nichts geht an ein anderes Repository als das des Projekts.
+  an: …`). Nichts geht von selbst an ein anderes Repository als das des Projekts: Jeder Vorschlag sagt, ob er das
+  Projekt oder die Skills betrifft (#282). Der für das Projekt wird ein Kommentar am `lern_issue`; der für die Skills
+  wird eine Karte „Issue in agent-skills anlegen?“ auf der Brücke (gelb, nicht gezählt, ohne Push), und erst dein Klick
+  legt das Issue an, mit bereinigtem Text (keine Pfade, keine Verbrauchswerte, keine Transkriptauszüge, keine fremden
+  Links) und dem Label `needs-triage`. Ziel ist der Adapterschlüssel `skills_repo`, ab Werk `interias/agent-skills`.
+  „Verwerfen“ nimmt die Karte ohne Issue weg; `flotte lernen` gibt diese Vorschläge als `skills` aus.
 - **Nicht einstellbar:** die Andock-Regel des Adapters, Rechte, Geheimnisse. Ein Update ist keine
   Einstellung, sondern die Handlung „Einspielen“ (unten, „Anhalten und neu starten“).
 
@@ -155,7 +160,10 @@ statt eines Aufrufs. Strg+C beendet ihn; offene Nachrichten holt der nächste St
    Konflikte mit der Basis zählen getrennt von Rückgaben an den Lauf; Rot von außen (Testsperre
    belegt, Zeitgrenze der Andockprüfung abgelaufen) wiederholt er einmal selbst.
 6. **Nach dem Andocken** schließt er die Mission, wenn alle Missionsziele zu sind; sonst nimmt er
-   `ready_label` ab und sagt am Issue, was offen ist. Dann die `nach_merge`-Befehle des Adapters, dann Aufräumen (`CleanupStale`, der
+   `ready_label` ab und sagt am Issue, was offen ist. Dann die `nach_merge`-Befehle des Adapters
+   (#278: Exit ≠ 0 ist eine Karte „Braucht dich“ auf der Brücke, gezählt und gepusht,
+   ebenso jede Zeile des PR-Abschnitts „Nach dem Andocken“ und Dateien im Diff, die ein Muster von
+   `hand_paths` treffen; „Erledigt“ quittiert), dann Aufräumen (`CleanupStale`, der
    lokale Missions-Branch, wenn er ganz in der Basis liegt). Ist die Lernschleife des Projekts an
    (ab Werk aus, Schalter im Maschinenraum oder `--lernschleife an`, braucht `lern_issue`), schreibt
    nebenher die Lernschleife (`flotte lernen`, Haiku) höchstens drei belegte Vorschläge als Kommentar
@@ -175,7 +183,7 @@ statt eines Aufrufs. Strg+C beendet ihn; offene Nachrichten holt der nächste St
    Ursache nachprüfen. Eine Admiral-Entscheidung, die dich später braucht (`mensch_spaeter`), wird „Dein Schritt bald“; die Stufe des Admiral-Kontos (gelb, rot) kommt
    nur bei einem Wechsel ins Logbuch.
 
-**Forge** (#127): Alles, was der Treiber, `flotte mission`, Triage, Lernen und Messen an der Forge
+**Forge** (#127): Alles, was der Treiber, Triage, Lernen und Messen an der Forge
 tun, geht durch eine Forge-Schicht (`src/forge/`) mit einer Umsetzung für GitHub (über `gh`) und einer
 für Gitea (über `curl` gegen die API). Gewählt wird nach dem Adapterschlüssel `forge`; Gitea nimmt
 Repository und Adresse aus `api` und die Anmeldung wie `flotte auftrag` (`token_env`/`token_file`
@@ -761,6 +769,15 @@ der Läufe samt ihrer Subagenten und gibt je Einsatz unter anderem aus:
   einer Art fällt — Test, Andockprüfung, Diff (`git diff/show/log`), Lesen, übrige Shell. Ein Ergebnis kostet
   einmal das Schreiben in den Cache und danach bei jedem weiteren Modellaufruf das Lesen. Der Anteil
   ist die **Obergrenze** dessen, was eine Maßnahme sparen kann, die diese Ergebnisse kürzt.
+- **`review`:** je Paket und Runde die Befunde des Ersten Offiziers nach Muss, Sollte, Kann (gezählt
+  an den nummerierten Zeilen unter der Gruppe in seinem Bericht) und ob auf ein Muss ein Ingenieur-Lauf
+  folgte; je Paketklasse die Summen und die **entwischten Fehler**, die Volllauf, Abnahme, Nacharbeit
+  oder Nachtlauf später fanden (`flotte entwischt`, Datei `entwischt.jsonl` neben `zustand.json`).
+  Was der Erste Offizier selbst korrigiert, sieht die Messung nicht. Sie soll zeigen, ob ein zweiter
+  Prüfer etwas brächte (#275). Die **Sicherheitslinse** (`agents/sicherheitslinse.md`) steht getrennt:
+  je Paket unter `linse`, summiert im Block `linse` (Läufe, Befunde, Muss mit Ingenieur-Lauf danach,
+  entwischte Fehler ihrer Pakete); sie zählt nicht als Runde. Nach 15–20 Paketen mit Linse steht aus
+  diesem Block die Bilanz, behalten oder streichen, als Kommentar an #276.
 - **`verlauf`** (unter dem Treiber): Durchlaufzeit je Mission ohne Warten auf dich und die
   Fehlerquote (Rückgabe an den Lauf, blockiert, abgebrochen).
 

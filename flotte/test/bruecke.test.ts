@@ -447,6 +447,47 @@ describe('Flottenbrücke (#28)', () => {
     }
   }, T);
 
+  it('#278: a failed nach_merge is a card on the bridge (art nach_merge); "Erledigt" takes it away and the state keeps that', async () => {
+    const b = await attrappe(() => null, { handlung: (x) => (x.bald?.some((k) => k.art === 'nach_merge') ? { epic: x.bald[0].epic, art: 'erledigt', text: `bald:${x.bald[0].id}` } : null) });
+    try {
+      const t = aufbau({ adapter: 'merge: nach_gate\ngate_command: gate voll\nnach_merge:\n  - npm run deploy:lokal', nachMerge: 1 });
+      const buch = drehbuch([lauf(3, [...gateGefahren(), { text: ende(3, 13) }]), lauf(4, [{ warte: 3000 }, ...gateGefahren(), { text: ende(4, 14) }])]);
+      const z = await fahre(t.einstellung(buch, [3, 4], { bruecke: b.url }), t.welt);
+      expect(b.berichte.find((x) => x.bald.length)!.bald[0]).toMatchObject({ epic: 3, art: 'nach_merge', kurz: 'nach_merge Exit 1: npm run deploy:lokal.' });
+      expect(z.bald!.filter((k) => k.epic === 3)).toEqual([]);
+      expect(z.ereignisse.some((e) => /Schritt nach dem Andocken erledigt \(über die Brücke\)/.test(e.text))).toBe(true);
+    } finally {
+      await b.zu();
+    }
+  }, T);
+
+  it('#278: a mission that goes back to waiting (requeued behind an open predecessor) drops the step of the admiral, but keeps the step after a docking', async () => {
+    const bodies: Record<number, string> = { 3: '## Betroffene Module\n- a', 4: '## Betroffene Module\n- b' };
+    const b = await attrappe(() => null, {
+      handlung: (x) => {
+        if (x.epics.find((e) => e.nr === 3)?.stufe !== 'blockiert') return null;
+        bodies[3] = '> **Reihenfolge:** nach #4\n\n## Betroffene Module\n- a';
+        return { epic: 3, art: 'einreihen' };
+      },
+    });
+    try {
+      const t = aufbau({ bodies, signale: { 'wartet-3': /^#3 neu eingereiht .*Vorgänger #4 noch nicht angedockt, wartet/ } });
+      const z0 = leer(t.repo);
+      const schritt = { epic: 3, warum: 'x', zeit: '2026-12-01T10:00:00.000Z' };
+      Object.assign(z0, { bald: [{ ...schritt, id: '3-1-0', kurz: 'Bilder hochladen.' }, { ...schritt, id: '3-2-1', kurz: 'Migration fahren.', art: 'andocken' }] });
+      schreibeZustand(flotteDir(t.repo), z0);
+      const abgemeldet = { zeile: { type: 'result', subtype: 'success', is_error: true, result: 'Please run /login' } };
+      const buch = drehbuch([lauf(3, [abgemeldet], 1), lauf(4, [{ signal: 'wartet-3' }, { text: ende(4, 14) }]), lauf(3, [{ text: ende(3, 13) }])]);
+      const z = await fahre(t.einstellung(buch, [3, 4], { bruecke: b.url, maxDauerMs: 120_000 }), t.welt);
+      expect(z.epics['3'].stufe).toBe('fertig');
+      expect(z.bald!.map((k) => k.kurz)).toEqual(['Migration fahren.']);
+      expect(z.ereignisse.some((e) => e.epic === 3 && /Dein Schritt bald entfällt.*Bilder hochladen/.test(e.text))).toBe(true);
+      expect(z.ereignisse.some((e) => /entfällt.*Migration fahren/.test(e.text))).toBe(false);
+    } finally {
+      await b.zu();
+    }
+  }, T);
+
   it('a blocked epic requeued on the bridge: the run continues where it stopped; fetched twice it acts once', async () => {
     const b = await attrappe(() => null, { handlung: (x) => (x.epics.find((e) => e.nr === 3)?.stufe === 'blockiert' ? { epic: 3, art: 'einreihen' } : null), handlungDoppelt: true });
     try {
@@ -2564,6 +2605,126 @@ describe('Frachtraum: die Triage über die Brücke (#116)', () => {
       await b.zu();
     }
   }, T);
+});
+
+describe('Lernvorschläge für die Skills als Karte (#282)', () => {
+  const SK = { titel: 'Mission-Skill: Port nennen', beleg: 'https://github.com/privat/produkt/issues/3#issuecomment-1 in C:\\Users\\jemand\\x', form: 'skilltext', betrifft: 'skills', umsetzung: 'ein Satz in mission/SKILL.md', wegfallen: 'Verbrauch: 9.000 Tok' };
+  const PR = { titel: 'Port vor dem Start prüfen', beleg: 'PR #13', form: 'test', betrifft: 'projekt', umsetzung: 'ein Test', wegfallen: 'nichts' };
+  const lernAntwort = { wenn: '^Du bist die Lernschleife', schritte: [{ zeile: { type: 'result', subtype: 'success', is_error: false, result: '', structured_output: { vorschlaege: [PR, SK], gegriffen: [] } } }] };
+  const texte = (z: { ereignisse: { text: string }[] }) => z.ereignisse.map((x) => x.text);
+  const adapter = 'merge: nach_gate\ngate_command: gate voll\nlern_issue: "#50"';
+  /** the fake forge plus a record of each `gh issue create` outside the project: repository, title, label, body */
+  const mitAnlegen = (t: ReturnType<typeof aufbau>) => {
+    const angelegt: { repo: string; titel: string; label: string; body: string }[] = [];
+    const aufrufer: Aufrufer = (p, a, o) => {
+      // the logbook issue of the project (o/r) is no concern here
+      if (p === 'gh' && a[0] === 'issue' && a[1] === 'create' && a[a.indexOf('--repo') + 1] !== 'o/r') angelegt.push({ repo: a[a.indexOf('--repo') + 1], titel: a[a.indexOf('--title') + 1], label: a[a.indexOf('--label') + 1], body: o?.eingabe ?? '' });
+      return t.welt.aufrufer(p, a, o);
+    };
+    return { angelegt, aufrufer };
+  };
+
+  it('the proposal for the skills is a card in the report, no issue before the click, no comment; the project one is the comment as before', async () => {
+    const t = aufbau({ adapter });
+    const { angelegt, aufrufer } = mitAnlegen(t);
+    const b = await attrappe(() => null);
+    try {
+      await fahre(t.einstellung(drehbuch([lauf(3, [...gateGefahren(), { text: ende(3, 13) }]), lernAntwort]), [3], { bruecke: b.url, lernschleife: 'an', maxDauerMs: 120_000 }), { ...t.welt, aufrufer });
+      const karte = b.berichte.at(-1)!.lernKarten;
+      expect(karte).toHaveLength(1);
+      expect(karte[0]).toMatchObject({ epic: 3, ziel: 'interias/agent-skills', titel: 'Mission-Skill: Port nennen' });
+      // cleaned already on the card: what the person sees is what leaves
+      for (const weg of ['jemand', 'privat/produkt', 'Tok', 'C:']) expect(karte[0].text).not.toContain(weg);
+      expect(angelegt).toEqual([]);
+      const k50 = t.p.kommentare.filter((k) => k.nr === 50).map((k) => k.text);
+      expect(k50).toHaveLength(1);
+      expect(k50[0]).toContain('Port vor dem Start prüfen');
+      expect(k50[0]).not.toContain('Mission-Skill');
+    } finally {
+      await b.zu();
+    }
+  }, 150_000);
+
+  /** a card the loop made earlier, in the state of the driver: the click on it arrives while a mission runs */
+  const mitKarte = (t: ReturnType<typeof aufbau>) => {
+    const karte = { id: 'k1', epic: 3, ziel: 'eigene/skills', titel: 'Mission-Skill: Port nennen', text: 'Ursache: Port nicht genannt', zeit: '2026-12-03T06:00:00.000Z' };
+    schreibeZustand(flotteDir(t.repo), { ...leer(t.repo), lernKarten: [karte] } as ReturnType<typeof leer>);
+    return karte;
+  };
+  const lauf1 = drehbuch([lauf(3, [{ warte: 2500 }, { text: ende(3, 13) }])]);
+
+  it('the click creates the issue in the skills repository with the cleaned text of the card and needs-triage, then the card goes', async () => {
+    const t = aufbau({ adapter: 'merge: mensch' });
+    const karte = mitKarte(t);
+    const { angelegt, aufrufer } = mitAnlegen(t);
+    const b = await attrappe(() => null, { handlung: () => ({ epic: 3, art: 'lern_issue', text: 'k1' }) });
+    try {
+      const z = await fahre(t.einstellung(lauf1, [3], { bruecke: b.url }), { ...t.welt, aufrufer });
+      expect(b.berichte[0].lernKarten).toEqual([karte]);
+      expect(angelegt).toEqual([{ repo: 'eigene/skills', titel: karte.titel, label: 'needs-triage', body: karte.text }]);
+      expect(z.lernKarten).toEqual([]);
+      expect(b.berichte.at(-1)!.lernKarten).toEqual([]);
+      expect(texte(z)).toContain('Issue #99 in eigene/skills angelegt (über die Brücke): Mission-Skill: Port nennen');
+    } finally {
+      await b.zu();
+    }
+  }, T);
+
+  it('a refusal of the forge keeps the card and says so', async () => {
+    const t = aufbau({ adapter: 'merge: mensch' });
+    mitKarte(t);
+    let versuche = 0;
+    const aufrufer: Aufrufer = (p, a, o) => {
+      if (p === 'gh' && a[0] === 'issue' && a[1] === 'create' && a[a.indexOf('--repo') + 1] === 'eigene/skills') {
+        versuche++;
+        return { code: 1, stdout: '', stderr: 'HTTP 403' };
+      }
+      return t.welt.aufrufer(p, a, o);
+    };
+    const b = await attrappe(() => null, { handlung: () => ({ epic: 3, art: 'lern_issue', text: 'k1' }) });
+    try {
+      const z = await fahre(t.einstellung(lauf1, [3], { bruecke: b.url }), { ...t.welt, aufrufer });
+      expect(versuche).toBe(1);
+      expect(z.lernKarten).toHaveLength(1);
+      expect(texte(z).some((x) => x.startsWith('Issue in eigene/skills nicht angelegt:') && x.endsWith('; die Karte bleibt'))).toBe(true);
+    } finally {
+      await b.zu();
+    }
+  }, T);
+
+  it('a click on a card that is gone creates nothing and is only an event', async () => {
+    const t = aufbau({ adapter: 'merge: mensch' });
+    const { angelegt, aufrufer } = mitAnlegen(t);
+    const b = await attrappe(() => null, { handlung: () => ({ epic: 3, art: 'lern_issue', text: 'weg' }) });
+    try {
+      const z = await fahre(t.einstellung(lauf1, [3], { bruecke: b.url }), { ...t.welt, aufrufer });
+      expect(angelegt).toEqual([]);
+      expect(texte(z)).toContain('Lern-Issue über die Brücke: diese Karte gibt es nicht mehr, nichts zu tun');
+    } finally {
+      await b.zu();
+    }
+  }, T);
+
+  it('"Verwerfen" (erledigt with lern:<id>) drops the card without an issue', async () => {
+    const t = aufbau({ adapter: 'merge: mensch' });
+    mitKarte(t);
+    const { angelegt, aufrufer } = mitAnlegen(t);
+    const b = await attrappe(() => null, { handlung: () => ({ epic: 3, art: 'erledigt', text: 'lern:k1' }) });
+    try {
+      const z = await fahre(t.einstellung(lauf1, [3], { bruecke: b.url }), { ...t.welt, aufrufer });
+      expect(angelegt).toEqual([]);
+      expect(z.lernKarten).toEqual([]);
+      expect(texte(z)).toContain('Lernvorschlag für die Skills verworfen (über die Brücke): Mission-Skill: Port nennen');
+    } finally {
+      await b.zu();
+    }
+  }, T);
+
+  it('the action lern_issue is part of the contract; without text it is dropped', () => {
+    const h = (x: object) => handlungenAusJson([{ id: 1, epic: 3, nr: null, seit: null, text: null, zeit: 'z', herkunft: 'h', ...x }]);
+    expect(h({ art: 'lern_issue', text: '3-1-0' })).toHaveLength(1);
+    expect(h({ art: 'lern_issue', text: ' ' })).toEqual([]);
+  });
 });
 
 describe('Stand und Einspielen über die Brücke (#154)', () => {

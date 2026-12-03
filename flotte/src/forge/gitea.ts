@@ -171,6 +171,7 @@ export function giteaZugriff(a: Aufrufer, api: string, kopf: () => string, epicL
       if (pruefPauseMs > 0) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, pruefPauseMs);
       return prAus(aufruf('GET', `/pulls/${nr}`));
     },
+    prDateien: (nr) => alle(`/pulls/${nr}/files`).map((f) => String(f.filename)),
     prs(o) {
       const liste = alle(`/pulls?state=${o.zustand === 'all' ? 'all' : o.zustand === 'merged' ? 'closed' : 'open'}`)
         .map(prAus)

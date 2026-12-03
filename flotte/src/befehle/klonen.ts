@@ -11,7 +11,7 @@ import { existsSync, mkdirSync, renameSync, rmSync } from 'node:fs';
 import { setTimeout as warte } from 'node:timers/promises';
 import { basename, dirname, join } from 'node:path';
 import { aufrufenAsync, type Aufrufer, type AsyncAufrufer } from '../aufruf.ts';
-import { LABELS } from '../epic/mechanik.ts';
+import { LABELS } from '../werkzeuge/labels.ts';
 import { adapterText, zugriffFuer } from '../forge/zugriff.ts';
 import { schluessel } from './adapter.ts';
 import { repoRechte } from './forge.ts';

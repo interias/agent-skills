@@ -761,4 +761,53 @@ describe('Drehbücher (#14)', () => {
     expect(index(t.p.zeitleiste, /^nach_merge /)).toBeLessThan(index(t.p.zeitleiste, /^aufraeumen$/));
     expect(z.epics['3'].stufe).toBe('fertig');
   }, T);
+
+  // #279: an answer to a parked package while the PR is docking waits for the docking (nachzureichen), it does not
+  // put the mission back to laeuft under the queue's head: docked, nach_merge and the cleanup run, no false "PR bereit"
+  const waehrendDesAndockens = (merge: (pr: number, n: number) => string, weiter: unknown[] = []) => {
+    const buch = drehbuch([
+      lauf(3, [{ text: frage(3, 'tor', [{ betrifft: 'p2' }]) }]),
+      admiral(3, [{ nr: 1, antwort: 'A', beim_menschen: true }]),
+      lauf(3, [...gateGefahren(), { text: ende(3, 13) }]),
+      ...(weiter.length ? [lauf(3, weiter)] : []),
+    ]);
+    const t = aufbau({ adapter: 'merge: nach_gate\ngate_command: gate voll', mergeDauerMs: 1500, merge });
+    // the answer comes while merge.ps1 works (the stand-in counts the call, then takes mergeDauerMs)
+    const merges = t.p.merges;
+    merges.push = (...prs: number[]) => {
+      if (!merges.length) antworten([t.repo, '3', '1', 'Nimm A']);
+      return Array.prototype.push.apply(merges, prs);
+    };
+    return { buch, t, z: fahre(t.einstellung(buch, [3]), t.welt) };
+  };
+  // the race really happened: the answer was handled before merge.ps1 reported, not only after it (under load the
+  // scripts would otherwise pass without testing the race)
+  const imWettlauf = (meldungen: string[]) => {
+    const antwort = meldungen.findIndex((m) => /Antwort des Menschen auf Frage 1/.test(m));
+    expect(antwort).toBeGreaterThan(-1);
+    expect(antwort).toBeLessThan(meldungen.findIndex((m) => /merge\.ps1: /.test(m)));
+  };
+
+  it('#279: an answer to a parked package during the docking waits for it; the mission docks and closes', async () => {
+    // the run a wrong laeuft would resume takes longer than the docking, so the docking ends under it
+    const { t, z: zp } = waehrendDesAndockens(() => 'GEMERGT #13 -> main', [{ warte: 3000 }, { text: ende(3, 13) }]);
+    const z = await zp;
+    expect(t.p.merges).toEqual([13]);
+    expect(t.p.aufraeumen).toBe(1);
+    imWettlauf(t.p.meldungen);
+    const nachDerAntwort = t.p.meldungen.slice(t.p.meldungen.findIndex((m) => /Antwort des Menschen auf Frage 1/.test(m)));
+    expect(nachDerAntwort.filter((m) => /Lauf fortgesetzt|bereit, ein Mensch dockt an/.test(m))).toEqual([]);
+    expect(z.fragen[0].beantwortet).toBe('Nimm A');
+    expect(z.epics['3'].stufe).toBe('fertig');
+  }, T);
+
+  it('#279: a docking that leaves the PR to a person hands the waiting answer to the run afterwards', async () => {
+    const { buch, t, z: zp } = waehrendDesAndockens((_, n) => (n === 1 ? 'NICHT GEMERGT #13: merge: mensch' : 'GEMERGT #13 -> main'), [...gateGefahren(), { text: ende(3, 13) }]);
+    const z = await zp;
+    const laeufe = fuer(buch.gesehen(), 3);
+    expect(laeufe[2].eingabe).toMatch(/Antworten des Menschen[\s\S]*1\. Nimm A/);
+    imWettlauf(t.p.meldungen);
+    expect(t.p.merges).toEqual([13, 13]);
+    expect(z.epics['3'].stufe).toBe('fertig');
+  }, T);
 });

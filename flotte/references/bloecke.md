@@ -42,7 +42,10 @@ Was `Betrifft:` anhält: `mission/SKILL.md`, „Eine Frage hält nur an, was von
 
 **Meldet ein Lauf `hold`** der RAM-Bremse (`mission/SKILL.md`, „Die RAM-Bremse"), fragt er nicht selbst,
 sondern beendet seinen Zug mit einem Frageblock der Phase `ram`: Messwert, Optionen „warten bis
-`ok`" (Empfehlung) und „trotz `hold` starten". Die Antwort steht in `bremsen.md`, „RAM-Bremse".
+`ok`" (Empfehlung) und „trotz `hold` starten". Die Antwort ist immer `warten` (`bremsen.md`,
+„RAM-Bremse"). Dann startet der Lauf nichts und beendet den Zug ohne Block; er setzt fort, wenn
+`weiter` kommt (`ok` oder eine Freigabe, die nur der Mensch von sich aus gibt), und misst nicht noch
+einmal. Schlägt die Messung fehl, geht derselbe Block hinaus, mit dem Fehlertext statt des Messwerts.
 
 Endet ein Lauf regulär, beendet er seinen Zug mit `FLOTTE-ENDE <epic>`, dem Link auf den Pull
 Request und dem Abschnitt `### Was das Epic offen lässt` im Wortlaut.

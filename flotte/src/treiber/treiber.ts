@@ -14,7 +14,7 @@ import { anmeldung, konten as kontenBefehl, type KontenWelt } from '../befehle/k
 import { forgeStatus, type ForgeStatus, type ForgeWelt, verknuepfen } from '../befehle/forge.ts';
 import { hinzufuegen as projektHinzufuegen, klonAngebot, offeneSchluessel, type ProjektWelt } from '../befehle/projekt.ts';
 import { type EndeBlock, type FrageBlock, leseBlock, type MenschSchritt, nurBuchstaben, type Option } from '../werkzeuge/bloecke.ts';
-import { beende, beobachte, type LaufErgebnis, limitReset, type Start, starte } from '../werkzeuge/lauf.ts';
+import { beende, beobachte, type LaufErgebnis, limitReset, type Start, starte, zugende } from '../werkzeuge/lauf.ts';
 import { type Bremse, freiGb, messeRam, naechsteBremse, type Ram, SKRIPTE } from '../werkzeuge/ressourcen.ts';
 import { type Bewertung, bewerte, lies as liesVerbrauch, type Schwellen } from '../werkzeuge/verbrauch.ts';
 import { grund as kontoGrund, rangfolge, vorsprung } from './kontowahl.ts';
@@ -23,11 +23,13 @@ import { lerne } from '../befehle/lernen.ts';
 import { regelnAus } from '../befehle/auftrag.ts';
 import { forgeVon, lernTickets, triagiere, triageTickets } from '../befehle/triage.ts';
 import { auftragAusfuehren, ohneMissionsziel, TRIAGE_LABEL } from '../auftrag/auftrag.ts';
-import { LERN_MARKE, lernStellung } from '../lernen.ts';
+import { LERN_MARKE, type LernKarte, lernStellung, skillIssue, type Vorschlag } from '../lernen.ts';
 import { GESCHLOSSEN, LERN_THEMA, missionszielAngelegt, missionszielFehlt, offeneFragen, TRIAGE_FRAGE_MARKE, TRIAGE_MARKE, wartetAufAntwort, type Ticket } from '../triage.ts';
 import { admiralArgs, admiralAuftrag, admiralWerkzeuge, antwortenAus, LAUF_VERBOTEN, laufWerkzeuge } from './admiral.ts';
+import { handschritteAus, mergeDateien, musterTreffer } from './handschritte.ts';
 import { folgeauftraegeAus, kommentar, logbuchBody, logbuchFinden, logbuchSchreiben, missionAbschliessen, prZustand } from './forge.ts';
 import { adapterText, fehlerText, type ForgeZugriff, forgeRepoFuer, type Issue, zugriffFuer } from '../forge/zugriff.ts';
+import { githubZugriff } from '../forge/github.ts';
 import { type AndockMessung, blockAus, blockEinsetzen, cacheAnteil, gateForm, gateLaeufe, gateLaeufeImLog, gleich, kontexteAus } from './gate.ts';
 import { cacheQuote, gewichtet, type Tokens } from '../tokens.ts';
 import { antwortZeile, type Bericht, ursacheFuerBericht, type BerichtKontoMission, type BerichtVerbrauch, type BerichtPaket, type BerichtSchnittplan, type BerichtTriage, type BerichtTriageAbschluss, type BerichtTriageEntscheidung, Bruecke, type BrueckenHandlung, ENTSCHEIDUNGEN_MAX, entscheidungFuerBericht, HERKUNFT_BRUECKE, HERKUNFT_FLOTTE, rechnerName } from './bruecke.ts';
@@ -42,6 +44,7 @@ import { schreibeTafel } from './tafel.ts';
 import { type BerichtEinstellung, EINSTELLUNGEN, type EinstellungName, type Herkunft, istName, lies as liesEinstellung, LERN_OHNE_ISSUE, NAMEN, NUR_NACH_GATE, setze as setzeEinstellung, START_PARAMETER, type Stellung, type Wert, wirksameStellung, type WirksameStellung, zeige } from './einstellungen.ts';
 import { aufruf as meldungsAufruf, empfehlungText, ereignisse as meldungsEreignisse, inhalt as meldungsInhalt } from './meldung.ts';
 import { EINGESPIELT, type Eingespielt, einspielen, liesStand, type MainStand, mainStand, mitSperre, HUELLE, NEUSTART, neustarten, type SkillStand, STAND_MS } from './stand.ts';
+import { stufeWechseln, wechselPruefen } from './stufenwechsel.ts';
 import { ableiten, type AgentEintrag, aufrufeOhnePaket, belegt, eintraegeAus, fuegeAn, gateLauf, kinderAusBetreff, specAusBetreff } from '../werkzeuge/detail.ts';
 import { getroffen, liesMessungen, type Messung, paketeAusLogs, prognoseBacklog, prognoseEpic, schreibeMessung, type Spanne, stand as prognoseStand } from '../werkzeuge/prognose.ts';
 import { FREIGEBEN, haltKurz, liesHalt, liesNachtlauf, type NachtErgebnis, ohnePfade, type SchlangeHalt } from '../befehle/nachtlauf.ts';
@@ -295,6 +298,8 @@ export interface FlottenEpic extends EpicZustand {
   klartext?: Klartext | null;
   /** resumes after a silent turn (acceptance finding 13) */
   leerlaeufe?: number;
+  /** #277: tries after a turn that ended in an error no class knows */
+  unbekannt?: number;
   /** rules of guard.ps1 that refused a call of this epic's run, in order (acceptance finding B) */
   sperren?: string[];
   konfliktGemeldet?: boolean;
@@ -412,6 +417,8 @@ export interface FlottenZustand extends Zustand {
   mainRot?: MainRotStand | null;
   /** #243: decisions of the admiral that need a step of the person later ("Dein Schritt bald"), until she says done */
   bald?: BaldSchritt[];
+  /** #282: proposals of the learning loop for the skills, each a card on the bridge until the person creates the issue or drops it */
+  lernKarten?: LernKarte[];
   /** #243: the stage of the admiral's account last written to the logbook; a new one only on a change */
   admiralStufe?: string | null;
 }
@@ -509,7 +516,7 @@ export const ANDOCK_MESSUNGEN = 20;
  */
 export function guardArgs(guard: string): string[] {
   const befehl = `powershell -NoProfile -ExecutionPolicy Bypass -File "${guard}" -Profile epic`;
-  return ['--settings', JSON.stringify({ hooks: { PreToolUse: [{ matcher: 'Bash|PowerShell', hooks: [{ type: 'command', command: befehl, timeout: 30, onFailure: 'block' }] }] } })];
+  return ['--settings', JSON.stringify({ hooks: { PreToolUse: [{ matcher: 'Bash|PowerShell', hooks: [{ type: 'command', command: befehl, timeout: 60, onFailure: 'block' }] }] } })];
 }
 
 /** how often the driver reads the child tickets of an epic for the package bar of the bridge */
@@ -1415,7 +1422,8 @@ class Treiber {
         const ep = this.epic(b.nr);
         if (ep.stufe !== 'blockiert' || toter(b.nach) || !(ep.kaskade || (!ep.haltUrsache && /^Vorgänger #\d+ ist /.test(ep.notiz)))) continue;
         const vor = /#(\d+)/.exec(ep.notiz)?.[1];
-        Object.assign(ep, { stufe: 'wartend', kaskade: false, notiz: '' });
+        stufeWechseln(ep, 'wartend');
+        Object.assign(ep, { kaskade: false, notiz: '' });
         this.ereignis(b.nr, `wieder eingereiht: Vorgänger #${vor ?? b.nach[0]} ist nicht mehr blockiert`);
         geaendert = true;
       }
@@ -1425,7 +1433,7 @@ class Treiber {
       const ep = this.epic(b.nr);
       const tot = toter(b.nach);
       if (ep.stufe === 'wartend' && tot) {
-        ep.stufe = 'blockiert';
+        stufeWechseln(ep, 'blockiert');
         ep.kaskade = true;
         ep.notiz = `Vorgänger #${tot} ist ${stufeText(this.epic(tot).stufe)}`;
         this.ereignis(b.nr, ep.notiz);
@@ -1562,6 +1570,32 @@ class Treiber {
     const hookIds = new Set(r.sperren.map((s) => s.id));
     const fremd = r.verweigert.filter((d) => !hookIds.has(String((d as { tool_use_id?: string }).tool_use_id ?? '')));
     const block = leseBlock(r.text);
+    if (r.sperren.length) {
+      // acceptance finding B: guard.ps1 refused a call; the epic counts every refusal of the run, before any return (#277)
+      ep.sperren = [...(ep.sperren ?? []), ...r.sperren.map((s) => s.regel)];
+      this.ereignis(nr, `Hook-Sperre: ${r.sperren.map((s) => s.regel).join('; ')}`);
+    }
+    // #277: an error at the end of the turn no class knows is one more try, before its denials; the same end twice blocks
+    if (r.fehler === 'unbekannt' && !block) {
+      const was = r.text.trim().split('\n')[0].slice(0, 200) || '(kein Text)';
+      if ((ep.unbekannt ?? 0) >= 1) return this.halt(ep, 'blockiert', `Unbekannte Ursache am Zugende, auch nach einem neuen Versuch: ${was}`);
+      ep.unbekannt = (ep.unbekannt ?? 0) + 1;
+      this.ereignis(nr, `Unbekannte Ursache am Zugende, neuer Versuch 1 von 1: ${was}`);
+      return this.wiederAufnehmen(ep, 'Dein Zug endete mit einem Fehler, dessen Ursache die Flotte nicht kennt. Setze an derselben Stelle fort.');
+    }
+    // #277: a login or network error at the end of the turn goes before its denials and refusals, as a limit does
+    if (r.fehler === 'anmeldung') this.abgemeldet.set(resolve(ep.konto ?? ''), this.w.jetzt());
+    if (r.fehler === 'anmeldung') return this.halt(ep, 'blockiert', `Konto ${this.kontoName(ep.konto ?? '')} ist nicht angemeldet. Ein Mensch meldet es an.`);
+    if (r.fehler === 'netz') {
+      if (ep.fortsetzungen < 2 && ep.sitzung) {
+        ep.fortsetzungen++;
+        ep.auftrag = { resume: true, text: this.an(nr, 'Die Verbindung brach ab. Setze an derselben Stelle fort.') };
+        this.ereignis(nr, `Netzfehler, Fortsetzung ${ep.fortsetzungen} von 2`);
+        return;
+      }
+      await this.aufraeumen(nr);
+      return this.halt(ep, 'blockiert', 'Netzfehler nach zwei Fortsetzungen');
+    }
     let vermerk: string | undefined;
     if (fremd.length) {
       const was = fremd.map((d) => (d as { tool_name?: string }).tool_name ?? JSON.stringify(d).slice(0, 80)).join(', ');
@@ -1572,15 +1606,15 @@ class Treiber {
       this.ereignis(nr, `Erlaubnis verweigert: ${was}; der Zug endete mit FLOTTE-${block.art === 'frage' ? 'FRAGE' : 'ENDE'}, nicht blockiert`);
     }
     if (r.sperren.length) {
-      // acceptance finding B: guard.ps1 refused a call. In a window the run reads the reason and
-      // changes its way; so does a run here. Blocked only when the turn fails at it (no block, an
-      // error), when one rule refuses twice in the epic (the run tries again in another form, which
-      // the hook forbids) or at the third refusal of the epic (the run keeps working against the rules).
-      const frueher = ep.sperren ?? [];
-      ep.sperren = [...frueher, ...r.sperren.map((s) => s.regel)];
-      this.ereignis(nr, `Hook-Sperre: ${r.sperren.map((s) => s.regel).join('; ')}`);
-      const doppelt = ep.sperren.find((x, i) => ep.sperren!.indexOf(x) !== i);
-      const grund = doppelt ? `Regel „${doppelt}" sperrte zweimal` : ep.sperren.length >= SPERREN_GRENZE ? `${ep.sperren.length} Hook-Sperren in dieser Mission` : !block || r.fehler ? 'der Zug scheiterte daran' : null;
+      // In a window the run reads the reason and changes its way; so does a run here. Blocked only when
+      // the turn the run ends with fails at a refusal of its own (no block, an error; #277: a refusal of
+      // an earlier turn does not count for that), when one rule refuses twice in the epic (the run tries
+      // again in another form, which the hook forbids) or at the third refusal of the epic.
+      const ende = zugende(r.ergebnisse);
+      const zug = ende ? r.ergebnisse.lastIndexOf(ende) : r.ergebnisse.length;
+      const imZug = r.sperren.filter((s) => s.zug === zug);
+      const doppelt = ep.sperren!.find((x, i) => ep.sperren!.indexOf(x) !== i);
+      const grund = doppelt ? `Regel „${doppelt}" sperrte zweimal` : ep.sperren!.length >= SPERREN_GRENZE ? `${ep.sperren!.length} Hook-Sperren in dieser Mission` : imZug.length && (!block || r.fehler) ? 'der Zug scheiterte daran' : null;
       if (grund) return this.halt(ep, 'blockiert', `Gesperrt durch guard.ps1, ${grund}:\n\n${r.sperren.map((s) => `- ${s.text}`).join('\n')}`);
     }
     if (r.fehler === 'leerlauf') {
@@ -1594,18 +1628,6 @@ class Treiber {
       }
       await this.aufraeumen(nr);
       return this.halt(ep, 'abgebrochen', `Leerlauf: ${Math.round(this.e.leerlaufMs / 60_000)} min ohne Ausgabe`, true);
-    }
-    if (r.fehler === 'anmeldung') this.abgemeldet.set(resolve(ep.konto ?? ''), this.w.jetzt());
-    if (r.fehler === 'anmeldung') return this.halt(ep, 'blockiert', `Konto ${this.kontoName(ep.konto ?? '')} ist nicht angemeldet. Ein Mensch meldet es an.`);
-    if (r.fehler === 'netz') {
-      if (ep.fortsetzungen < 2 && ep.sitzung) {
-        ep.fortsetzungen++;
-        ep.auftrag = { resume: true, text: this.an(nr, 'Die Verbindung brach ab. Setze an derselben Stelle fort.') };
-        this.ereignis(nr, `Netzfehler, Fortsetzung ${ep.fortsetzungen} von 2`);
-        return;
-      }
-      await this.aufraeumen(nr);
-      return this.halt(ep, 'blockiert', 'Netzfehler nach zwei Fortsetzungen');
     }
     if (!block) {
       if (r.fehler) {
@@ -1630,6 +1652,7 @@ class Treiber {
       return this.halt(ep, 'abgebrochen', `Zug ohne Block, auch nach der Nachfrage. Letzter Stand des Laufs:\n\n${r.text.slice(-1500) || '(kein Text)'}`, true);
     }
     ep.nachfragen = 0;
+    ep.unbekannt = 0;
     if (block.art === 'frage') await this.frage(ep, block, vermerk);
     else await this.ende(ep, block);
   }
@@ -1700,7 +1723,7 @@ class Treiber {
 
   halt(ep: FlottenEpic, stufe: 'blockiert' | 'abgebrochen', grund: string, amIssue = false): void {
     this.loslassen(ep.nr);
-    ep.stufe = stufe;
+    stufeWechseln(ep, stufe);
     ep.notiz = grund.split('\n')[0];
     ep.haltUrsache = null;
     ep.mensch = null;
@@ -1995,11 +2018,18 @@ Dein Schritt bald: ${a.mensch_spaeter}` : text);
       ep.notiz = '';
       ep.auftrag = { resume: true, text: ep.festgehalten ?? this.an(a.epic, 'weiter') };
       ep.festgehalten = null;
-    } else if (!this.laufend.has(a.epic) && !ep.auftrag && ep.stufe === 'pr') {
-      ep.stufe = 'laeuft';
-      ep.auftrag = { resume: true, text: this.an(a.epic, 'Arbeite die geparkten Pakete ab, dann FLOTTE-ENDE.') };
-    }
+    } else this.paketeWeiter(ep);
     return true;
+  }
+
+  /**
+   * Answers to parked packages of a mission at its PR go to the run. #279: not while it docks (the queue's head):
+   * they wait in nachzureichen, the docking ends in pr, gemergt or with the run, and kopf hands them on after it.
+   */
+  paketeWeiter(ep: FlottenEpic): void {
+    if (this.laufend.has(ep.nr) || ep.auftrag || ep.stufe !== 'pr' || this.mergesOffen.has(ep.nr)) return;
+    ep.stufe = 'laeuft';
+    ep.auftrag = { resume: true, text: this.an(ep.nr, 'Arbeite die geparkten Pakete ab, dann FLOTTE-ENDE.') };
   }
 
   /** Open questions stored without options, from a run that wrote them into the text: read again from the wording. */
@@ -2092,6 +2122,7 @@ Dein Schritt bald: ${a.mensch_spaeter}` : text);
     if (h.art === 'triage-widerruf') return this.triageWiderrufen(h);
     if (h.art === 'schnitt-widerruf') return this.schnittWiderrufen(h);
     if (h.art === 'erledigt') return this.erledigt(h);
+    if (h.art === 'lern_issue') return this.lernIssueAnlegen(h);
     if (!ep) return this.ereignis(h.epic, `Handlung ${h.art} über die Brücke: Mission gehört nicht zu diesem Einsatz`);
     if (h.art === 'widerruf') {
       const d = this.z.entscheidungen.find((x) => x.epic === h.epic && x.nr === h.nr && x.zeit === h.seit);
@@ -2119,7 +2150,7 @@ Dein Schritt bald: ${a.mensch_spaeter}` : text);
     // a given-up mission whose issue stays open comes back only through einreihen, which lifts the giving up
     if (!['blockiert', 'abgebrochen'].includes(ep.stufe) || (ep.aufgegebenAm && h.art !== 'einreihen')) return this.ereignis(h.epic, `Handlung ${h.art} über die Brücke: Mission ist ${ep.aufgegebenAm ? 'aufgegeben' : stufeText(ep.stufe)}, nichts zu tun`);
     if (h.art === 'aufgeben') {
-      ep.stufe = 'abgebrochen';
+      stufeWechseln(ep, 'abgebrochen');
       ep.aufgegebenAm = jetzt;
       ep.auftrag = null;
       ep.notiz = 'aufgegeben vom Menschen';
@@ -2143,13 +2174,13 @@ Dein Schritt bald: ${a.mensch_spaeter}` : text);
       return this.wartenAuf(ep, vor, 'neu eingereiht vom Menschen (über die Brücke)', bedingt);
     }
     if (ep.sitzung && ep.konto) {
-      ep.stufe = 'laeuft';
+      stufeWechseln(ep, 'laeuft');
       // #54: questions of the run still without an answer are said to be open, never decided by the run
       const offen = this.z.fragen.filter((f) => f.epic === ep.nr && !f.beantwortet).map((f) => `${f.nr}. ${f.frage || 'Block nicht zerlegbar'}`);
       const fragen = offen.length ? `\nOffen und ohne Antwort des Menschen:\n${offen.join('\n')}\nEntscheide sie nicht selbst. Stelle sie im nächsten FLOTTE-FRAGE erneut.` : '';
       ep.auftrag = { resume: true, text: this.an(ep.nr, `Der Mensch hat deine Mission nach der Blockade neu eingereiht. Grund der Blockade war: ${grund}. Setze an derselben Stelle fort und beende den Zug mit FLOTTE-FRAGE oder FLOTTE-ENDE. ${this.blockForm(ep.nr)}${fragen}`) };
     } else {
-      ep.stufe = 'wartend';
+      stufeWechseln(ep, 'wartend');
       ep.konto = null;
       ep.auftrag = null;
     }
@@ -2182,7 +2213,7 @@ Dein Schritt bald: ${a.mensch_spaeter}` : text);
 
   /** the counters and the halt of a mission start over */
   zurueckgesetzt(ep: FlottenEpic, notiz: string): void {
-    Object.assign(ep, { neustarts: 0, fortsetzungen: 0, nachfragen: 0, leerlaeufe: 0, sperren: [], mergeVersuche: 0, gateWiederholungen: 0, basisKonflikte: 0, gateAussenWiederholt: false, konfliktGemeldet: false, prBereitGemeldet: false, haltGrund: null, haltUrsache: null, haltZeit: null, kaskade: false, mensch: null, ursache: null, aufgegebenAm: null, notiz });
+    Object.assign(ep, { neustarts: 0, fortsetzungen: 0, nachfragen: 0, leerlaeufe: 0, unbekannt: 0, sperren: [], mergeVersuche: 0, gateWiederholungen: 0, basisKonflikte: 0, gateAussenWiederholt: false, konfliktGemeldet: false, prBereitGemeldet: false, haltGrund: null, haltUrsache: null, haltZeit: null, kaskade: false, mensch: null, ursache: null, aufgegebenAm: null, notiz });
   }
 
   /**
@@ -2223,9 +2254,9 @@ Dein Schritt bald: ${a.mensch_spaeter}` : text);
 
   /** "Dein Schritt bald" of a mission that no longer waits for it: docked, parked with its own card, or waiting */
   baldWeg(nr: number): void {
-    const weg = (this.z.bald ?? []).filter((b) => b.epic === nr);
+    const weg = (this.z.bald ?? []).filter((b) => b.epic === nr && !b.art);
     if (!weg.length) return;
-    this.z.bald = this.z.bald!.filter((b) => b.epic !== nr);
+    this.z.bald = this.z.bald!.filter((b) => b.epic !== nr || b.art);
     for (const b of weg) this.ereignis(nr, `Dein Schritt bald entfällt, die Mission wartet nicht mehr darauf: ${b.kurz}`);
   }
 
@@ -2237,7 +2268,8 @@ Dein Schritt bald: ${a.mensch_spaeter}` : text);
     this.loslassen(ep.nr);
     this.baldWeg(ep.nr);
     const worauf = `wartet auf ${m.ref ?? 'dich'}`;
-    Object.assign(ep, { stufe: 'blockiert', notiz: `geparkt, ${worauf}`, haltUrsache: 'Mensch', haltGrund: `FLOTTE-ENDE ohne Pull Request, geparkt: ${m.text}`, haltZeit: new Date(this.w.jetzt()).toISOString(), aufgegebenAm: null, mensch: m });
+    stufeWechseln(ep, 'blockiert');
+    Object.assign(ep, { notiz: `geparkt, ${worauf}`, haltUrsache: 'Mensch', haltGrund: `FLOTTE-ENDE ohne Pull Request, geparkt: ${m.text}`, haltZeit: new Date(this.w.jetzt()).toISOString(), aufgegebenAm: null, mensch: m });
     this.ereignis(ep.nr, `geparkt, ${worauf}: ${m.text}`);
     kommentar(this.forge, ep.nr, `**Flotte (${this.e.admiralName})** — Mission geparkt, wartet auf den Menschen.\n\nDein Schritt: ${m.text}\nDanach die Mission auf der Brücke neu einreihen.`);
   }
@@ -2246,7 +2278,8 @@ Dein Schritt bald: ${a.mensch_spaeter}` : text);
   wartenAuf(ep: FlottenEpic, vor: number[], anlass: string, bedingt: number[] = []): void {
     this.loslassen(ep.nr);
     this.baldWeg(ep.nr);
-    Object.assign(ep, { stufe: 'wartend', konto: null, auftrag: null, sitzung: null, notiz: vor.length || bedingt.length ? wartetText(vor, bedingt) : '' });
+    stufeWechseln(ep, 'wartend');
+    Object.assign(ep, { konto: null, auftrag: null, sitzung: null, notiz: vor.length || bedingt.length ? wartetText(vor, bedingt) : '' });
     const offen = [...(vor.length ? [`Vorgänger ${nummernText(vor)} noch nicht angedockt`] : []), ...(bedingt.length ? [`Vorbedingung ${nummernText(bedingt)} noch offen`] : [])];
     this.ereignis(ep.nr, `${[anlass, ...offen].join(', ')}, ${offen.length ? 'wartet' : 'wartet auf einen Platz'}; die Sitzung ist verworfen`);
   }
@@ -2492,7 +2525,10 @@ Dein Schritt bald: ${a.mensch_spaeter}` : text);
     }
     this.e.epics = [...this.e.epics, nr];
     // #272: a mission with Reste taken in by the person runs anew, with a fresh branch and PR
-    if (ep?.stufe === 'rest_offen') this.z.epics[nr] = neuerLauf(ep);
+    if (ep?.stufe === 'rest_offen') {
+      wechselPruefen(ep.stufe, 'wartend', nr);
+      this.z.epics[nr] = neuerLauf(ep);
+    }
     this.z.epics[nr] ??= neuesEpic(nr);
     (this.z.aufgenommen ??= []).push(nr);
     this.freigegeben = this.freigegeben.filter((n) => n !== nr);
@@ -3852,6 +3888,8 @@ Dein Schritt bald: ${a.mensch_spaeter}` : text);
       fragen: this.z.fragen.filter((f) => !f.beantwortet).map((f) => ({ epic: f.epic, nr: f.nr, frage: f.frage, kurz: f.kurz ?? null, lage: f.lage ?? '', optionen: f.optionen ?? [], mehrfach: f.mehrfach ?? false, empfehlung: f.empfehlung, grund: f.grund ?? '', betrifft: f.betrifft ?? '', wartet: f.wartet, ganzerLauf: f.ganzerLauf, seit: f.seit, roh: f.roh ?? '', beantwortet: null, herkunft: f.herkunft ?? '', marke: f.marke ?? '', umkehrbar: f.umkehrbar ?? null, geparkt: f.ganzerLauf ? [] : (f.betrifft ?? '').split(', ').filter(Boolean) })),
       // #243: the steps of the person the admiral's decisions need later ("Dein Schritt bald")
       bald: (this.z.bald ?? []).slice(-50).map((b) => ({ ...b, id: b.id.slice(0, 100), kurz: b.kurz.slice(0, 200), warum: b.warum.slice(0, 300) })),
+      // #282: the proposals for the skills, as the issue will be created
+      lernKarten: (this.z.lernKarten ?? []).slice(-20).map((k) => ({ ...k, id: k.id.slice(0, 100), ziel: k.ziel.slice(0, 200), titel: k.titel.slice(0, 200), text: k.text.slice(0, 4000) })),
       leerlaufS: Math.round(this.e.leerlaufMs / 1000),
       ereignisse: this.z.ereignisse.slice(-30).map((x) => ({ zeit: x.zeit, epic: x.epic, text: x.text.slice(0, 300) })),
       // #52: the bridge shows them until the merge: every decision of an epic not merged, besides the
@@ -4049,6 +4087,7 @@ Dein Schritt bald: ${a.mensch_spaeter}` : text);
         .finally(() => {
           this.mergesOffen.delete(nr);
           this.kopfAktiv = null;
+          if (ep.nachzureichen?.length) this.paketeWeiter(ep);
           // #243: a mission held by a red base keeps its place and docks once the base is green
           if (!(ep.stufe === 'pr' && ep.ursache?.art === 'main_rot')) this.z.schlange = this.z.schlange.filter((n) => n !== nr);
           this.geaendert = true;
@@ -4229,11 +4268,17 @@ Dein Schritt bald: ${a.mensch_spaeter}` : text);
    */
   erledigt(h: BrueckenHandlung): void {
     const text = h.text ?? '';
+    // #282: "Verwerfen" at a card of the learning loop: the card goes, no issue
+    if (text.startsWith('lern:')) {
+      const vorher = this.z.lernKarten ?? [];
+      this.z.lernKarten = vorher.filter((k) => k.id !== text.slice(5));
+      return this.ereignis(h.epic || null, this.z.lernKarten.length < vorher.length ? `Lernvorschlag für die Skills verworfen (über die Brücke): ${vorher.find((k) => k.id === text.slice(5))!.titel}` : 'Verworfen über die Brücke: diese Karte gibt es nicht mehr');
+    }
     if (text.startsWith('bald:')) {
       const id = text.slice(5);
       const vorher = this.z.bald ?? [];
       this.z.bald = vorher.filter((b) => b.id !== id);
-      return this.ereignis(h.epic || null, this.z.bald.length < vorher.length ? `Dein Schritt bald erledigt (über die Brücke): ${vorher.find((b) => b.id === id)!.kurz}` : 'Erledigt über die Brücke: dieser Schritt steht nicht mehr an');
+      return this.ereignis(h.epic || null, this.z.bald.length < vorher.length ? `${vorher.find((b) => b.id === id)!.art ? 'Schritt nach dem Andocken' : 'Dein Schritt bald'} erledigt (über die Brücke): ${vorher.find((b) => b.id === id)!.kurz}` : 'Erledigt über die Brücke: dieser Schritt steht nicht mehr an');
     }
     const ep = this.epic(h.epic);
     const u = ep?.ursache;
@@ -4509,7 +4554,7 @@ Dein Schritt bald: ${a.mensch_spaeter}` : text);
       if (ep.mergeVersuche > 2) return this.halt(ep, 'blockiert', `Andocken nach zwei Nachbesserungen weiter nicht möglich:\n\n${text}`);
       zaehler = `${ep.mergeVersuche} von 2`;
     }
-    ep.stufe = 'laeuft';
+    stufeWechseln(ep, 'laeuft');
     ep.auftrag = { resume: true, text: this.an(ep.nr, text) };
     this.ereignis(ep.nr, `zurück an den Lauf (${zaehler}), danach ans Ende der Schlange: ${text.split('\n')[0].slice(0, 160)}`);
   }
@@ -4722,7 +4767,7 @@ Dein Schritt bald: ${a.mensch_spaeter}` : text);
       } else if (pz.state === 'CLOSED') this.halt(ep, 'abgebrochen', `PR #${ep.pr} wurde ohne Andocken geschlossen`);
       else if (pz.mergeable === 'CONFLICTING' && !ep.konfliktGemeldet && !this.z.schlange.includes(ep.nr)) {
         ep.konfliktGemeldet = true;
-        ep.stufe = 'laeuft';
+        stufeWechseln(ep, 'laeuft');
         ep.prBereitGemeldet = false;
         ep.auftrag = { resume: true, text: this.an(ep.nr, `Dein Pull Request #${ep.pr} hat nach einem Andocken in die Basis einen Konflikt. Basis per \`git merge\` in den Missions-Worktree holen, nur mechanische Konflikte lösen (sonst FLOTTE-FRAGE), alle Suiten und die Andockprüfung neu, Andockblock in der PR-Beschreibung ersetzen. Dann FLOTTE-ENDE.`) };
         this.ereignis(ep.nr, `PR #${ep.pr} hat einen Konflikt: Auftrag an den Lauf`);
@@ -4731,7 +4776,7 @@ Dein Schritt bald: ${a.mensch_spaeter}` : text);
   }
 
   async nachMerge(ep: FlottenEpic): Promise<void> {
-    ep.stufe = 'gemergt';
+    stufeWechseln(ep, 'gemergt');
     ep.ursache = null;
     this.baldWeg(ep.nr);
     // #229: a person docked without answering the driver's question about it
@@ -4740,7 +4785,11 @@ Dein Schritt bald: ${a.mensch_spaeter}` : text);
       const r = await this.w.langsam('pwsh', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', befehl], { cwd: this.e.repo, timeoutMs: 30 * 60_000 });
       // D21: reported, cleanup still runs
       this.ereignis(ep.nr, r.code ? `nach_merge fehlgeschlagen (Exit ${r.code}): ${befehl}` : `nach_merge: ${befehl}`);
-      if (r.code) this.w.melde(`FEHLER nach_merge #${ep.nr}: ${befehl}: ${(r.stderr || r.stdout).trim().slice(-500)}`);
+      if (r.code) {
+        this.w.melde(`FEHLER nach_merge #${ep.nr}: ${befehl}: ${(r.stderr || r.stdout).trim().slice(-500)}`);
+        // #278: not only an event: a card the person can see and tick off
+        this.handSchrittMerken(ep.nr, 'nach_merge', `nach_merge Exit ${r.code}: ${befehl}`, `nach_merge fehlgeschlagen (Exit ${r.code}): ${(r.stderr || r.stdout).trim().split(/\r?\n/).pop()?.slice(0, 150) ?? ''}`);
+      }
     }
     if (ep.worktreeSelbst) {
       const d = await this.w.langsam('pwsh', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', join(this.e.skripte, 'worktree.ps1'), '-Action', 'Down', '-RepoRoot', this.e.repo, '-Package', `epic-${ep.nr}`], { cwd: this.e.repo, timeoutMs: 15 * 60_000 });
@@ -4751,6 +4800,7 @@ Dein Schritt bald: ${a.mensch_spaeter}` : text);
     await this.forgeBranchesWeg(ep);
     ep.notiz = `PR #${ep.pr} angedockt`;
     this.missionAbschliessen(ep);
+    this.handschritte(ep);
     // the docked stage on disk before issues are created: a crash in between does not dock (and create) them again
     this.speichern();
     await this.folgeauftraege(ep);
@@ -4760,13 +4810,54 @@ Dein Schritt bald: ${a.mensch_spaeter}` : text);
   }
 
   /**
+   * #278: what stays for the person after the docking becomes cards "Braucht dich": a step per line of the section
+   * "Nach dem Andocken" of the PR, and a card per pattern of the adapter's hand_paths that files of the merge meet.
+   * Before the docked stage is saved; a step already in the state is not added again.
+   */
+  handschritte(ep: FlottenEpic): void {
+    if (!ep.pr) return;
+    let info: PrInfo;
+    try {
+      info = this.prLesen(ep.pr, ['headRefName', 'baseRefName', 'headRefOid', 'body']);
+    } catch {
+      return this.ereignis(ep.nr, `Handschritte aus PR #${ep.pr} nicht gelesen: Forge nicht lesbar; der Abschnitt steht im PR`);
+    }
+    for (const schritt of handschritteAus(info.body ?? '')) this.handSchrittMerken(ep.nr, 'andocken', schritt, `Abschnitt „Nach dem Andocken“ im PR #${ep.pr}`);
+    if (!this.adapter.hand_paths.length) return;
+    // no Andock-Commit (a squash or rebase by hand): the forge's list of the files of the PR
+    let dateien = mergeDateien((...a) => this.w.aufrufer('git', ['-C', this.e.repo, ...a]), info.baseRefName, info.headRefOid);
+    if (!dateien) {
+      try {
+        dateien = this.forge.prDateien(ep.pr);
+      } catch (e) {
+        return this.ereignis(ep.nr, `hand_paths: Andock-Commit von PR #${ep.pr} nicht gefunden (Squash, Rebase?) und die Dateiliste der Forge nicht lesbar (${fehlerText(e).slice(0, 120)}), die Pfade sind nicht geprüft`);
+      }
+    }
+    for (const t of musterTreffer(this.adapter.hand_paths, dateien)) {
+      this.handSchrittMerken(ep.nr, 'andocken', `Dateien im Diff treffen ${t.muster}`, `Adapter hand_paths ${t.muster}: ${t.dateien.slice(0, 5).join(', ')}${t.dateien.length > 5 ? ` und ${t.dateien.length - 5} weitere` : ''}`);
+    }
+  }
+
+  /** #278: a card of what stays after a docking, a step of "Dein Schritt bald" marked by art; the same one is kept once */
+  handSchrittMerken(nr: number, art: 'andocken' | 'nach_merge', schritt: string, warum: string): void {
+    const zeit = new Date(this.w.jetzt()).toISOString();
+    const voll = ohnePfade(schritt);
+    const kurz = kurzzeile([voll, art === 'nach_merge' ? 'Ein Befehl nach dem Andocken ist fehlgeschlagen' : 'Ein Schritt nach dem Andocken steht an']);
+    const grund = (kurz.length < voll.length ? `${voll} (${ohnePfade(warum)})` : ohnePfade(warum)).slice(0, 300);
+    if ((this.z.bald ?? []).some((b) => b.epic === nr && b.art === art && b.kurz === kurz && b.warum === grund)) return;
+    this.z.bald = [...(this.z.bald ?? []), { id: `${nr}-${Date.parse(zeit)}-${(this.z.bald ?? []).length}`, epic: nr, kurz, warum: grund, zeit, art }];
+    this.geaendert = true;
+    this.ereignis(nr, `Nach dem Andocken: ${kurz}`);
+  }
+
+  /**
    * #145: close the mission issue (or take its ready label) once; a forge that fails is tried again at the next start.
    * #272: only a closed mission is fertig; one with open Missionsziele is rest_offen with its Reste, read again at each
    * start (nachlauf) and at each collection, so a mission docked as fertig by an older driver gets its Reste too.
    */
   missionAbschliessen(ep: FlottenEpic, nachlauf = false): void {
     if (!ep.pr || ep.abgeschlossen) {
-      if (ep.abgeschlossen || ep.stufe === 'gemergt') ep.stufe = 'fertig';
+      if (ep.abgeschlossen || ep.stufe === 'gemergt') stufeWechseln(ep, 'fertig');
       return;
     }
     // a docking of this driver whose labels did not all go (a Missionsziel unreadable, a removal refused) is
@@ -4781,9 +4872,10 @@ Dein Schritt bald: ${a.mensch_spaeter}` : text);
     }
     ep.abgeschlossen = was?.endgueltig ?? false;
     if (ep.abgeschlossen) {
-      Object.assign(ep, { stufe: 'fertig', rest: null });
+      stufeWechseln(ep, 'fertig');
+      ep.rest = null;
     } else {
-      ep.stufe = 'rest_offen';
+      stufeWechseln(ep, 'rest_offen');
       // unreadable: the Reste as known; the next look reads them again
       if (was) ep.rest = this.restMitZeit(ep, was.rest, nachlauf);
       ep.rest ??= [];
@@ -4823,6 +4915,7 @@ Dein Schritt bald: ${a.mensch_spaeter}` : text);
     const alt = ep.pr;
     this.loslassen(nr);
     this.z.schlange = this.z.schlange.filter((n) => n !== nr);
+    wechselPruefen(ep.stufe, 'wartend', nr);
     this.z.epics[nr] = neuerLauf(ep);
     if (!this.e.epics.includes(nr)) this.e.epics = [...this.e.epics, nr];
     this.ereignis(nr, `Rest ${frei.map((r) => `#${r.nr}`).join(', ')} wieder mit ${this.adapter.ready_label}: Mission neu eingereiht, frischer Missions-Branch und Pull Request (PR #${alt} bleibt angedockt)`);
@@ -4885,6 +4978,30 @@ Dein Schritt bald: ${a.mensch_spaeter}` : text);
       { aufrufer: this.w.aufrufer, starte: (s) => this.w.starte(s), heute: () => new Date(this.w.jetzt()).toISOString().slice(0, 10) },
     );
     this.ereignis(ep.nr, r.gepostet ? `Lernschleife: ${r.vorschlaege} Vorschlag/Vorschläge an #${issue}` : `Lernschleife ohne Kommentar: ${r.fehler ?? 'Kommentar nicht gepostet'}`);
+    if (r.skills.length) this.lernKartenMerken(ep.nr, r.skills);
+  }
+
+  /** #282: proposals for the skills become cards "Issue in agent-skills anlegen?"; the text is cleaned now, so the card shows what would leave */
+  lernKartenMerken(nr: number, vorschlaege: Vorschlag[]): void {
+    const zeit = new Date(this.w.jetzt()).toISOString();
+    const ziel = this.adapter.skills_repo;
+    const neu = vorschlaege.map((v, i) => ({ id: `${nr}-${Date.parse(zeit)}-${i}`, epic: nr, ziel, zeit, ...skillIssue(v, zeit.slice(0, 10), ziel, this.e.forge) }));
+    this.z.lernKarten = [...(this.z.lernKarten ?? []), ...neu].slice(-20);
+    this.geaendert = true;
+    this.ereignis(nr, `Lernschleife: ${neu.length} Vorschlag/Vorschläge für die Skills als Karte auf der Brücke, kein Issue vor dem Klick`);
+  }
+
+  /** #282: the click at the card: the issue goes to the skills repository with the cleaned text of the card, then the card goes; a refusal of the forge keeps it */
+  lernIssueAnlegen(h: BrueckenHandlung): void {
+    const k = (this.z.lernKarten ?? []).find((x) => x.id === h.text);
+    if (!k) return this.ereignis(h.epic || null, 'Lern-Issue über die Brücke: diese Karte gibt es nicht mehr, nichts zu tun');
+    try {
+      const nr = githubZugriff(this.w.aufrufer, k.ziel).anlegen(k.titel, k.text, [TRIAGE_LABEL]);
+      this.z.lernKarten = this.z.lernKarten!.filter((x) => x.id !== k.id);
+      this.ereignis(k.epic, `Issue #${nr} in ${k.ziel} angelegt (über die Brücke): ${k.titel}`);
+    } catch (e) {
+      this.ereignis(k.epic, `Issue in ${k.ziel} nicht angelegt: ${fehlerText(e)}; die Karte bleibt`);
+    }
   }
 
   /**

@@ -2,7 +2,9 @@
 // left in the forge and proposes at most three lessons, each in the cheapest durable form. Nothing
 // is applied: the proposals go as one comment to the collecting issue `lern_issue` of the adapter,
 // and `flotte triage` decides each proposal like a ticket (#117, src/triage.ts). Without lern_issue the
-// comment is only printed.
+// comment is only printed. #282: each proposal says whether it concerns the project or the skills; the
+// ones for the skills are no comment but a card on the bridge, and only the person's click creates the
+// issue in the skills repository, with the text cleaned (skillIssue).
 //
 // Tag O: whether the loop runs at all is the switch Lernschleife of the project (the driver's setting
 // `lernschleife`, kept in its state); lern_issue only says where the proposals go. Out of the box off.
@@ -13,9 +15,13 @@
 // deletion - counted here, not by the model.
 
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { hostname, userInfo } from 'node:os';
 import { join } from 'node:path';
 import type { Aufrufer } from './aufruf.ts';
+import { ohnePfade } from './befehle/nachtlauf.ts';
 import { fehlerText, type ForgeZugriff } from './forge/zugriff.ts';
+import { SKILLS_REPO } from './werkzeuge/belegung.ts';
+import { maskiere } from './treiber/verlauf.ts';
 import { flotteDir, lies as liesZustand } from './werkzeuge/zustand.ts';
 
 export const LERN_MAX = 3;
@@ -25,6 +31,8 @@ const REGEL = /Lernschleife (L\d+)/g;
 export const LERN_MARKE = '<!-- lernschleife -->';
 
 export const FORMEN = ['test', 'adapterregel', 'skilltext', 'doku'] as const;
+/** #282: whom a proposal concerns: the project it came from, or the skills (the fleet itself) */
+export const BETRIFFT = ['projekt', 'skills'] as const;
 
 /** what lernStellung reads of the driver's state */
 export interface LernStand {
@@ -61,6 +69,8 @@ export interface Vorschlag {
   titel: string;
   beleg: string;
   form: (typeof FORMEN)[number];
+  /** missing: the project */
+  betrifft?: (typeof BETRIFFT)[number];
   umsetzung: string;
   wegfallen: string;
 }
@@ -82,11 +92,12 @@ export function lernSchema(regeln: string[]): object {
         items: {
           type: 'object',
           additionalProperties: false,
-          required: ['titel', 'beleg', 'form', 'umsetzung', 'wegfallen'],
+          required: ['titel', 'beleg', 'form', 'betrifft', 'umsetzung', 'wegfallen'],
           properties: {
             titel: { type: 'string' },
             beleg: { type: 'string', description: 'Link oder Fundstelle aus dem Lauf (Kommentar, Commit, Befund), kein Zitat langer Texte' },
             form: { type: 'string', enum: [...FORMEN] },
+            betrifft: { type: 'string', enum: [...BETRIFFT], description: 'skills: die Lehre gehört in die Skills oder den Treiber der Flotte (agent-skills); projekt: sie gehört in das Projekt dieses Laufs' },
             umsetzung: { type: 'string', description: 'wo genau, in einem Satz' },
             wegfallen: { type: 'string', description: 'was dafür entfallen kann, oder "nichts"' },
           },
@@ -186,6 +197,7 @@ Lies den Beleg unten: Pull Request, Kommentare an der Mission (Zeiten-Zeilen, Be
 Aufgabe 1 — höchstens ${LERN_MAX} Vorschläge, eher weniger. Nur aus einem Fehler, einer Wiederholung oder einer Verzögerung, die der Beleg zeigt. Für jeden:
 - beleg: die Fundstelle im Lauf (Link des Kommentars, Commit, Befundnummer). Ohne Beleg kein Vorschlag.
 - form: die billigste dauerhafte Form, in dieser Rangfolge: test (ein Test oder eine Lint-Regel, wirkt ohne Tokens) > adapterregel (ein Satz in .claude/epic.md des Projekts) > skilltext (ein Satz in einem Skill) > doku. Eine teurere Form nur, wenn die billigere nicht geht; sag in umsetzung, warum.
+- betrifft: „skills“, wenn die Lehre in die Skills oder den Treiber der Flotte gehört (ein Skilltext, die Mission, die Brücke), sonst „projekt“ (Adapter, Tests, Doku des Projekts).
 - Gegenfrage vor jedem Vorschlag: Würde ein künftiger Lauf den Fehler ohne diese Lehre wiederholen? Wenn nein, kein Vorschlag.
 - wegfallen: was dafür entfallen kann (eine überholte Regel, ein Absatz), oder "nichts". Skills und Adapter dürfen nicht wachsen, ohne dass jemand das sieht.
 Keine Vorschläge zu Geschmack, keine allgemeinen Ratschläge. Kein Vorschlag ist eine gültige Antwort.
@@ -200,29 +212,113 @@ Antworte nur über das Schema.
 ${beleg}`;
 }
 
-/** The comment for the collecting issue. New rules get the next free id; the person assigns it when adopting. */
+/** The comment for the collecting issue: the proposals for the project; the ones for the skills are cards on the bridge (#282). New rules get the next free id; the person assigns it when adopting. */
 export function lernKommentar(e: LernErgebnis, pr: number, epic: number | null, datum: string, regeln: string[], streichen: string[]): string {
   const zeilen = [LERN_MARKE, `**Lernschleife** — PR #${pr}${epic !== null ? `, Mission #${epic}` : ''}, ${datum}`, ''];
+  const projekt = e.vorschlaege.filter((v) => v.betrifft !== 'skills').slice(0, LERN_MAX);
+  const skills = e.vorschlaege.length - projekt.length;
   if (!e.vorschlaege.length) zeilen.push('Keine Vorschläge: Der Lauf zeigt keinen Fehler, den eine dauerhafte Lehre verhindert hätte.');
-  e.vorschlaege.slice(0, LERN_MAX).forEach((v, i) => {
+  else if (!projekt.length) zeilen.push('Keine Vorschläge für das Projekt.');
+  projekt.forEach((v, i) => {
     zeilen.push(`${i + 1}. **${v.titel}** — Form: ${v.form}`);
     zeilen.push(`   - Beleg: ${v.beleg}`);
     zeilen.push(`   - Umsetzung: ${v.umsetzung}`);
     zeilen.push(`   - Dafür entfällt: ${v.wegfallen}`);
   });
   const naechste = Math.max(0, ...regeln.map((r) => Number(r.slice(1)))) + 1;
-  if (e.vorschlaege.length) zeilen.push('', `Übernimmst du einen Vorschlag als Regel, bekommt sie die Herkunft \`Lernschleife L${naechste}, ${datum}\` (fortlaufend). Nichts davon ist umgesetzt.`);
+  if (projekt.length) zeilen.push('', `Übernimmst du einen Vorschlag als Regel, bekommt sie die Herkunft \`Lernschleife L${naechste}, ${datum}\` (fortlaufend). Nichts davon ist umgesetzt.`);
+  if (skills) zeilen.push('', `${skills} Vorschlag/Vorschläge betreffen die Skills: Karte „Issue in agent-skills anlegen?“ auf der Brücke, kein Kommentar hier.`);
   const antworten = new Map(e.gegriffen.map((g) => [g.regel, g.ja]));
   if (regeln.length) zeilen.push('', `Gegriffen: ${regeln.map((r) => `${r} ${antworten.get(r) ? 'ja' : 'nein'}`).join(', ')}`);
   if (streichen.length) zeilen.push('', `**Zum Streichen vorgeschlagen:** ${streichen.join(', ')} — in den letzten ${LERN_STREICHEN_NACH} Läufen nie gegriffen.`);
   return zeilen.join('\n');
 }
 
+/** a drive or home path whose folders may hold spaces (C:\Users\Max Mustermann\x): a folder runs up to its slash, the last part up to a space */
+function ordnerMitLeerzeichenWeg(t: string): string {
+  return t.replace(/(?:\b[A-Za-z]:[\\/]|(?<![\w.~-])\/(?:home|Users|root)\/)(?:[^\\/\n"'`<>|,;]{1,60}[\\/])*[^\s"'`<>|,;]*/g, '[Pfad]');
+}
+
+/** the user name and the machine name of this machine, wherever they stand in a text */
+function eigeneNamenWeg(t: string): string {
+  let namen: string[] = [];
+  try {
+    namen = [userInfo().username, hostname()];
+  } catch {
+    /* no name to remove */
+  }
+  return namen.filter((n) => n.length >= 4).reduce((x, n) => x.replace(new RegExp(`(?<![\\w-])${n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w-])`, 'gi'), '[Name]'), t);
+}
+
+/**
+ * #282: text that leaves for the skills repository, which is public: local paths, usage and limit values, transcript
+ * excerpts (code blocks, quotes, lines naming a transcript), session ids, IP addresses, e-mail addresses, the user and
+ * machine name of this machine, secrets and links to anywhere but the target repository are removed. Better too much
+ * than too little.
+ */
+export function bereinigen(text: string, ziel: string = SKILLS_REPO, projekt: string | null = null): string {
+  // the project's own name (owner/name, then the name alone) says where the run came from; not when the project is the target itself
+  const eigen = projekt && projekt.toLowerCase() !== ziel.toLowerCase() ? projekt.split('/').filter(Boolean) : [];
+  const flucht = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const projektWeg = (t: string) => (eigen.length ? t.replace(new RegExp(`(?<![\\w.-])(?:${[...new Set([eigen.join('/'), eigen.at(-1)!])].map(flucht).join('|')})(?![\\w-])`, 'gi'), '[Projekt]') : t);
+  const t = maskiere(text)
+    .replace(/```[\s\S]*?(?:```|$)/g, ' ')
+    .split(/\r?\n/)
+    .filter((z) => !/^\s*>/.test(z) && !/transkript|transcript|\.jsonl\b/i.test(z))
+    .join('\n');
+  return projektWeg(eigeneNamenWeg(ohnePfade(ordnerMitLeerzeichenWeg(t))))
+    .replace(/<pfad>/g, '[Pfad]')
+    .replace(/(^|[\s(])~[\\/][^\s"'`<>|,;)]*/g, '$1[Pfad]')
+    .replace(/[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g, '[Adresse]')
+    .replace(/\b[\w-]+(?:\.[\w-]+)*\.(?:local|lan|internal|home|localdomain|fritz\.box|ts\.net)\b/gi, '[Host]')
+    .replace(/\w*(?:verbrauch|limit|kontingent)\w*[^\n;]*?\d[^\n;]*?(?=\.(?:\s|$)|;|\n|$)/gi, '[Verbrauchswert entfernt]')
+    .replace(/\b\d[\d.,']*\s*(?:Mio\.?|Mrd\.?|Tsd\.?|[kKmM])?\s*(?:Tok|Token|Tokens)\b/gi, '[Verbrauchswert entfernt]')
+    .replace(/\b\d+(?:[.,]\d+)?\s*(?:%|Prozent\b)/g, '[Wert entfernt]')
+    .replace(/\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi, '[Kennung]')
+    .replace(/\b\d{1,3}(?:\.\d{1,3}){3}\b/g, '[IP]')
+    .replace(/https?:\/\/[^\s)>\]"'`]+/g, (u) => (u.toLowerCase().startsWith(`https://github.com/${ziel.toLowerCase()}/`) ? u : '[Link]'))
+    // a reference like #12 would link to a foreign issue in the public repository
+    .replace(/(?<![\w&])#\d+\b/g, '[Verweis]')
+    .replace(/[ \t]+/g, ' ')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
+/** #282: a card of the bridge: the issue as it will be created once the person clicks */
+export interface LernKarte {
+  id: string;
+  epic: number;
+  /** owner/name of the repository the issue goes to */
+  ziel: string;
+  titel: string;
+  text: string;
+  zeit: string;
+}
+
+/** #282: title and body of the issue for a proposal for the skills, cleaned; the fixed lines name no project, pull request or mission (a name the model writes into a field is not known here, so the card shows it to the person first) */
+export function skillIssue(v: Vorschlag, datum: string, ziel: string = SKILLS_REPO, projekt: string | null = null): { titel: string; text: string } {
+  const eine = (x: string, n: number) => bereinigen(x, ziel, projekt).replace(/\s+/g, ' ').slice(0, n);
+  const titel = eine(v.titel, 200) || 'Vorschlag der Lernschleife';
+  const text = [
+    `Vorschlag der Lernschleife aus einem Lauf der Flotte, ${datum}; angelegt auf Freigabe des Menschen über die Brücke.`,
+    '',
+    `Ursache: ${eine(v.beleg, 1000) || 'siehe Titel'}`,
+    `Form: ${v.form}`,
+    `Umsetzung: ${eine(v.umsetzung, 1000)}`,
+    `Dafür entfällt: ${eine(v.wegfallen, 1000)}`,
+  ].join('\n');
+  return { titel, text };
+}
+
 /** The structured output of the model, or null when it does not fit the schema. */
 export function lernErgebnisAus(x: unknown): LernErgebnis | null {
   const o = x as Partial<LernErgebnis> | null;
   if (!o || !Array.isArray(o.vorschlaege) || !Array.isArray(o.gegriffen)) return null;
-  const vorschlaege = o.vorschlaege.filter((v) => v && typeof v.titel === 'string' && typeof v.beleg === 'string' && v.beleg.trim() && FORMEN.includes(v.form as Vorschlag['form'])).slice(0, LERN_MAX);
+  // an answer without betrifft (an older call) is a proposal for the project, as before
+  const vorschlaege = o.vorschlaege
+    .filter((v) => v && typeof v.titel === 'string' && typeof v.beleg === 'string' && v.beleg.trim() && FORMEN.includes(v.form as Vorschlag['form']))
+    .map((v) => ({ ...v, betrifft: v.betrifft === 'skills' ? ('skills' as const) : ('projekt' as const) }))
+    .slice(0, LERN_MAX);
   return { vorschlaege, gegriffen: o.gegriffen.filter((g) => g && typeof g.regel === 'string' && typeof g.ja === 'boolean') };
 }
 

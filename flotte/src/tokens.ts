@@ -26,6 +26,11 @@ export interface AgentLauf {
   zeichen: Record<string, number>;
   /** weighted tokens (gewichtet()) the tool results of a category cost, see kontextKosten */
   kontext: Record<string, number>;
+  /** first and last line of the agent inside the window (ms), to order the rounds of a package */
+  von: number;
+  bis: number;
+  /** the report of the agent (message of SubagentHandback, else its last text): for a reviewer see review.ts */
+  bericht: string;
 }
 
 const PAKET = /(?:#|Paket\s+)(\d+(?:-p\d+)?)/;
@@ -73,12 +78,15 @@ function textLaenge(content: unknown): number {
  * once (1.25) and read again by every later model call of this agent (0.1 each), at about four
  * characters per token. An upper bound for any measure that shortens that kind of result.
  */
-export function leseTokens(inhalt: string, fenster: Fenster): { tokens: Tokens; zeichen: Record<string, number>; kontext: Record<string, number>; ersterText: string } {
+export function leseTokens(inhalt: string, fenster: Fenster): { tokens: Tokens; zeichen: Record<string, number>; kontext: Record<string, number>; ersterText: string; von: number; bis: number; bericht: string } {
   const jeNachricht = new Map<string, Tokens>();
   const werkzeug = new Map<string, { name: string; befehl: string }>();
   const zeichen: Record<string, number> = {};
   const folge: ({ aufruf: true } | { kategorie: string; tokens: number })[] = [];
   let ersterText = '';
+  let von = Infinity;
+  let bis = -Infinity;
+  let bericht = '';
   for (const zeile of inhalt.split(/\r?\n/)) {
     if (!zeile.trim()) continue;
     let d: any;
@@ -97,6 +105,14 @@ export function leseTokens(inhalt: string, fenster: Fenster): { tokens: Tokens; 
     }
     const zeit = Date.parse(d?.timestamp ?? '');
     if (Number.isNaN(zeit) || zeit < fenster.von || zeit > fenster.bis) continue;
+    von = Math.min(von, zeit);
+    bis = Math.max(bis, zeit);
+    if (d.type === 'assistant' && Array.isArray(content)) {
+      const text = content.filter((b: any) => b?.type === 'text' && typeof b.text === 'string').map((b: any) => b.text).join('\n');
+      if (text) bericht = text;
+      // a subagent delivers its report through SubagentHandback, not as a text block
+      for (const b of content) if (b?.type === 'tool_use' && b.name === 'SubagentHandback' && typeof b.input?.message === 'string') bericht = b.input.message;
+    }
     if (d.type === 'assistant' && d.message?.usage && d.message.model !== '<synthetic>') {
       const u = d.message.usage;
       if (!jeNachricht.has(String(d.message.id ?? d.uuid))) folge.push({ aufruf: true });
@@ -124,7 +140,7 @@ export function leseTokens(inhalt: string, fenster: Fenster): { tokens: Tokens; 
     if ('aufruf' in f) spaeter++;
     else kontext[f.kategorie] = (kontext[f.kategorie] ?? 0) + f.tokens * (1.25 + 0.1 * spaeter);
   }
-  return { tokens: [...jeNachricht.values()].reduce(plus, leer()), zeichen, kontext, ersterText };
+  return { tokens: [...jeNachricht.values()].reduce(plus, leer()), zeichen, kontext, ersterText, von, bis, bericht };
 }
 
 /**
@@ -135,7 +151,7 @@ export function leseTokens(inhalt: string, fenster: Fenster): { tokens: Tokens; 
 export function ladeSitzung(pfad: string, fenster: Fenster, epics: number[], rolle = 'lauf'): AgentLauf[] {
   const host = leseTokens(readFileSync(pfad, 'utf8'), fenster);
   const epic = epicAus(host.ersterText, epics);
-  const out: AgentLauf[] = [{ rolle, epic, paket: null, tokens: host.tokens, zeichen: host.zeichen, kontext: host.kontext }];
+  const out: AgentLauf[] = [{ rolle, epic, paket: null, tokens: host.tokens, zeichen: host.zeichen, kontext: host.kontext, von: host.von, bis: host.bis, bericht: host.bericht }];
   const sub = join(dirname(pfad), basename(pfad, '.jsonl'), 'subagents');
   if (!existsSync(sub)) return out;
   for (const n of readdirSync(sub).filter((x) => /^agent-.*\.jsonl$/.test(x))) {
@@ -150,7 +166,7 @@ export function ladeSitzung(pfad: string, fenster: Fenster, epics: number[], rol
     }
     const t = leseTokens(readFileSync(join(sub, n), 'utf8'), fenster);
     if (!t.tokens.nachrichten) continue;
-    out.push({ rolle: typ, epic, paket: beschreibung.match(PAKET)?.[1] ?? null, tokens: t.tokens, zeichen: t.zeichen, kontext: t.kontext });
+    out.push({ rolle: typ, epic, paket: beschreibung.match(PAKET)?.[1] ?? null, tokens: t.tokens, zeichen: t.zeichen, kontext: t.kontext, von: t.von, bis: t.bis, bericht: t.bericht });
   }
   return out;
 }

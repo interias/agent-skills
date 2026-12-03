@@ -9,6 +9,9 @@ import { aufrufen, type Aufrufer } from '../aufruf.ts';
 import { type ForgeZugriff, type Issue, zugriffFuer } from '../forge/zugriff.ts';
 import { mergeVorschlag } from '../treiber/admiral.ts';
 
+/** #282: where the issues for the skills go unless the adapter says otherwise (key skills_repo) */
+export const SKILLS_REPO = 'interias/agent-skills';
+
 export type Kollision = 'keine' | 'klein' | 'mittel' | 'gross';
 
 /** at most this many epics at once when the worst pair has this level; 'klein' takes 3 of "3–4" */
@@ -59,8 +62,12 @@ export interface Adapter {
   merge: 'mensch' | 'nach_gate';
   /** commands after a merge, run in the main checkout (#14, stage 3) */
   nach_merge: string[];
+  /** #278: path patterns (as deploy.pfade of the Werft) whose files in the diff of a docked PR are a card "Braucht dich" by themselves */
+  hand_paths: string[];
   /** the collecting issue of the learning loop (Sparpaket, package 6); null: the loop only prints */
   lern_issue: number | null;
+  /** #282: owner/name of the repository for the issues the learning loop proposes for the skills; a card of the bridge, created on the person's click */
+  skills_repo: string;
   /** the merge gate of the project, run by the driver in the epic worktree (#14, round 5); null: the run does it */
   gate_command: string | null;
   gate_heading: string | null;
@@ -104,7 +111,9 @@ export function liesAdapter(text: string): Adapter {
     main_branch: werte.get('main_branch')?.[0] ?? null,
     merge: werte.get('merge')?.[0] === 'nach_gate' ? 'nach_gate' : 'mensch',
     nach_merge: werte.get('nach_merge') ?? [],
+    hand_paths: werte.get('hand_paths') ?? [],
     lern_issue: Number(werte.get('lern_issue')?.[0]?.replace(/^#/, '')) > 0 ? Number(werte.get('lern_issue')![0].replace(/^#/, '')) : null,
+    skills_repo: /^[\w.-]+\/[\w.-]+$/.test(werte.get('skills_repo')?.[0] ?? '') ? werte.get('skills_repo')![0] : SKILLS_REPO,
     gate_command: werte.get('gate_command')?.[0] ?? null,
     gate_heading: werte.get('gate_heading')?.[0] ?? null,
     gate_green: werte.get('gate_green')?.[0] ?? null,

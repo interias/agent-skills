@@ -2,7 +2,7 @@
 name: mission-aufraeumen
 description: Nach dem Andocken des Pull Requests eines Außeneinsatzes aufräumen — den Basiszweig des Pull Requests holen, ohne das Hauptverzeichnis umzuschalten, dann Missions-Worktree, Missions- und Ticket-Branches sowie Worktree-Reste nach Prüfung entfernen. Löscht nichts, dessen Commits nicht nachweislich im Basiszweig liegen.
 hooks:
-  PreToolUse: [{matcher: "Bash|PowerShell", hooks: [{type: command, command: 'powershell -NoProfile -ExecutionPolicy Bypass -File "$HOME/.claude/skills/mission/scripts/guard.ps1" -Profile aufraeumen', timeout: 30, onFailure: block}]}]
+  PreToolUse: [{matcher: "Bash|PowerShell", hooks: [{type: command, command: 'powershell -NoProfile -ExecutionPolicy Bypass -File "$HOME/.claude/skills/mission/scripts/guard.ps1" -Profile aufraeumen', timeout: 60, onFailure: block}]}]
 ---
 
 # Mission aufräumen

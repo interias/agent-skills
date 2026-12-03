@@ -6,7 +6,7 @@
 // `ursache`); push and issue comment speak the same lines.
 
 import { ohnePfade } from '../befehle/nachtlauf.ts';
-import { gateKontexte } from '../epic/zaehlen.ts';
+import { gateKontexte } from './andockkontext.ts';
 
 export const KURZ_MAX = 90;
 
@@ -43,6 +43,8 @@ export interface BaldSchritt {
   /** why: the admiral's decision it comes from */
   warum: string;
   zeit: string;
+  /** #278: what stays after a docking: a step of the PR's section or a hand_paths file (andocken), a failed nach_merge (nach_merge); none: the admiral's */
+  art?: 'andocken' | 'nach_merge';
 }
 
 export interface Fehler {

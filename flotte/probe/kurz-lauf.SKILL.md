@@ -2,7 +2,7 @@
 name: kurz-lauf
 description: Kurzer Außeneinsatz der Generalprobe des Flotten-Treibers in flotte-probe. Spricht das Protokoll von /mission unter dem Treiber (FLOTTE-FRAGE, FLOTTE-ENDE). Nur auf Auftrag des Treibers.
 hooks:
-  PreToolUse: [{matcher: "Bash|PowerShell", hooks: [{type: command, command: 'powershell -NoProfile -ExecutionPolicy Bypass -File "<gp2>/guard.ps1" -Profile epic', timeout: 30, onFailure: block}]}]
+  PreToolUse: [{matcher: "Bash|PowerShell", hooks: [{type: command, command: 'powershell -NoProfile -ExecutionPolicy Bypass -File "<gp2>/guard.ps1" -Profile epic', timeout: 60, onFailure: block}]}]
 ---
 
 <!-- <gp2>: Ordner mit guard.ps1 vom Branch der Andockregel (#15); in flotte-probe steht der echte Pfad. -->

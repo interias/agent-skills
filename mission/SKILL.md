@@ -2,7 +2,7 @@
 name: mission
 description: Eine Mission aus der Forge auf einem Missions-Branch abarbeiten — Modus tickets (Mission mit Missionszielen) oder spec (ein Issue mit sieben Abschnitten, das der Orchestrator selbst in Pakete zerlegt). Vorab-Tor, bis zu drei Pakete parallel in eigenen Worktrees, Sofort-Andocken jedes abgenommenen Pakets, Ende mit offenem Pull Request auf die Basis.
 hooks:
-  PreToolUse: [{matcher: "Bash|PowerShell", hooks: [{type: command, command: 'powershell -NoProfile -ExecutionPolicy Bypass -File "$HOME/.claude/skills/mission/scripts/guard.ps1" -Profile epic', timeout: 30, onFailure: block}]}]
+  PreToolUse: [{matcher: "Bash|PowerShell", hooks: [{type: command, command: 'powershell -NoProfile -ExecutionPolicy Bypass -File "$HOME/.claude/skills/mission/scripts/guard.ps1" -Profile epic', timeout: 60, onFailure: block}]}]
 ---
 
 # Mission abarbeiten — Host-Orchestrator
@@ -106,26 +106,27 @@ Flotten-Treiber.
     aus den Antworten der ersten entstehen. Was danach schiefgeht,
     lässt ein Paket zurück, nicht den Lauf (siehe „Wann angehalten wird").
     **Eine Ausnahme: die RAM-Bremse** (Phase 4, „Die RAM-Bremse"). Warten auf Speicher ist kein
-    Zurücklassen: laufende Pakete laufen weiter, nur kein neuer Start. Herkunft: Tor-Entscheidung
-    in Mission #34, vorläufig (#37).
+    Zurücklassen: laufende Pakete laufen weiter, nur kein neuer Start. Herkunft: `docs/herkunft.md`, „Regel 10“ (#37).
 11. **Das Hauptverzeichnis wird nie umgeschaltet**, kein `git switch`, kein `git checkout` dort —
     im selben Klon kann eine zweite Sitzung laufen, der ein Wechsel den Arbeitsstand wegzöge. Der
     Missions-Branch lebt in einem eigenen Worktree (Phase 3). Durch Hook durchgesetzt.
 12. **Ein voller Stack läuft im Projekt immer nur einmal gleichzeitig** (der Slot): Sichtprüfung,
     E2E und `acceptance_commands`. Jedes Paket prüft nur mit `test_commands` und den geteilten
     Diensten; den vollen Stack fährt der Orchestrator, einer nach dem anderen (Phase 4, „Gestufte
-    Verifikation und der Slot"). Herkunft: Mission #34, der RAM des Rechners läuft voll (#38).
+    Verifikation und der Slot"). Herkunft: `docs/herkunft.md`, „Regel 12“ (#38).
 13. **Wer einen Dev-Server oder Stack außerhalb von `Up` startet, beendet ihn am Ende des Pakets**; `Down` fängt den Rest ab (`references/worktree.md`). Ein Server, der das Paket überlebt, hält Speicher und Port, bis die nächste Sitzung ihn mit `CleanupStale` findet (#38).
-14. **Die Mission baut Software, keinen Inhalt.** Was für die Software gemacht wird, baut die Flotte, auch Testdaten und beschlossene Gestaltung wie Piktogramme, Farben oder Oberflächentexte. Herausgelöst wird nur Inhalt, den der Mensch in der Software erarbeitet und dort pflegt — Konzeptrunden, Konstruktionen, Stamm- und Geschäftsdaten des Betriebs, Recherche dafür —; ihn erarbeitet der Mensch in einem eigenen Chat. Ein Inhaltsziel ist ein Punkt fürs Vorab-Tor (2c, Punkt 15). Herkunft: Entscheidung des Menschen vom 24.11.2026.
+14. **Die Mission baut Software, keinen Inhalt.** Was für die Software gemacht wird, baut die Flotte, auch Testdaten und beschlossene Gestaltung wie Piktogramme, Farben oder Oberflächentexte. Herausgelöst wird nur Inhalt, den der Mensch in der Software erarbeitet und dort pflegt — Konzeptrunden, Konstruktionen, Stamm- und Geschäftsdaten des Betriebs, Recherche dafür —; ihn erarbeitet der Mensch in einem eigenen Chat. Ein Inhaltsziel ist ein Punkt fürs Vorab-Tor (2c, Punkt 15). Herkunft: `docs/herkunft.md`, „Regel 14“.
 
 ---
 
 ## Die Statuslabels
 
-KIBO zeigt den Zustand eines offenen Tickets aus drei Labels (KIBO ADR-0002). Der Lauf setzt und
-entfernt sie **an den Stellen, an denen er ohnehin schreibt**, damit kein eigener Weg entsteht, der
-vergessen werden kann. Die Namen sind fest und stehen hier, nicht im Adapter (`references/adapter.md`,
-„Auslegung").
+KIBO zeigt den Zustand eines offenen Tickets aus drei Labels (KIBO ADR-0002). Der Lauf setzt sie **an den
+Stellen, an denen er ohnehin schreibt**, und nur mit `scripts/status.ps1` (auf Gitea mit `-Api $API`, Kopfkommentar):
+`status.ps1 -Repo <owner/name> -Issue <nr> -Action Set|Clear -Label in-arbeit|blockiert|haengt`. Das Skript
+legt fehlende Labels mit den Farben aus `references/forge.md` an, nimmt beim Setzen die beiden anderen ab,
+liest nach und setzt einmal erneut; Exit 1 ist ein Glut-Punkt der Tafel. Die Namen sind fest und stehen hier,
+nicht im Adapter (`references/adapter.md`, „Auslegung").
 
 | Label | heißt |
 |---|---|
@@ -133,37 +134,28 @@ vergessen werden kann. Die Namen sind fest und stehen hier, nicht im Adapter (`r
 | `status/blockiert` | das Ticket wartet auf ein anderes Ticket |
 | `status/haengt` | ein Lauf hat es aufgegeben; ohne einen Menschen geht es nicht weiter |
 
-- **Sie steuern nichts.** Ob der Lauf ein Ticket nimmt, entscheidet allein das Freigabelabel. Ein
-  Statuslabel wird nie als Sperre gelesen, auch nicht ein fremdes.
-- **Höchstens eines je Ticket.** Wer eines setzt, nimmt die beiden anderen ab.
-- **Wann:**
+Sie steuern nichts: Ob der Lauf ein Ticket nimmt, entscheidet allein das Freigabelabel; ein Statuslabel ist nie
+eine Sperre, auch ein fremdes nicht. Höchstens eines je Ticket.
 
-  | Stelle | an | Label |
-  |---|---|---|
-  | Eröffnung (2d), in allen Modi | das Zielissue | `+ in-arbeit` |
-  | Übersprungenes Missionsziel (2d), **wenn der Grund ein blockierendes Ticket ist** | das Missionsziel | `+ blockiert` |
-  | Ingenieur startet (4a) — auch jeder Nachrücker (5, Punkt 3) | das Paket-Ticket | `+ in-arbeit` |
-  | Kommentar nach dem Andocken (5, Punkt 4) | das Missionsziel | bleibt `in-arbeit`, bis der Pull Request angedockt ist und `Closes` es schließt |
-  | Zurücklassen (5) | das Ticket | `+ haengt` |
-  | Nachfolger eines zurückgelassenen Pakets (5) | der Nachfolger | `+ blockiert` |
-  | Glut-Punkt der Lauftafel, der zu einem Ticket gehört | das Ticket | `+ haengt` |
-  | Abschluss (6), in allen Modi | das Zielissue | `− in-arbeit` |
-  | Abbruch („Wann angehalten wird") | die Tickets, die dort genannt sind | `− in-arbeit` |
+| Stelle | an | Aufruf |
+|---|---|---|
+| Eröffnung (2d), in allen Modi | das Zielissue | `Set in-arbeit` |
+| Übersprungenes Missionsziel (2d), **wenn der Grund ein blockierendes Ticket ist** | das Missionsziel | `Set blockiert` |
+| Ingenieur startet (4a) — auch jeder Nachrücker (5, Punkt 3) | das Paket-Ticket | `Set in-arbeit` |
+| Kommentar nach dem Andocken (5, Punkt 4) | das Missionsziel | nichts: bleibt `in-arbeit`, bis der Pull Request angedockt ist und `Closes` es schließt |
+| Zurücklassen (5) | das Ticket | `Set haengt` |
+| Nachfolger eines zurückgelassenen Pakets (5) | der Nachfolger | `Set blockiert` |
+| Glut-Punkt der Lauftafel, der zu einem Ticket gehört | das Ticket | `Set haengt` |
+| Abschluss (6), in allen Modi | das Zielissue | `Clear in-arbeit` |
+| Abbruch („Wann angehalten wird") | die Tickets, die dort genannt sind | `Clear in-arbeit` |
+| Start (0a) | Tickets dieser Mission, die ein abgebrochener Lauf hinterließ; Missionsziele, deren Blocker geschlossen ist | `Clear in-arbeit`, `Clear blockiert` |
 
-  **Jedes Setzen wird sofort nachgelesen** (`GET` der Labels des Tickets, `references/forge.md`),
-  sonst fällt ein still gescheiterter `POST` erst in Phase 6 auf oder nie. Fehlt das Label, noch
-  einmal setzen; scheitert es wieder, ist das ein Glut-Punkt auf der Tafel.
-
-  Ein Missionsziel, das wegen eines fehlenden Labels, einer fehlenden Abnahmeliste oder eines fehlenden
-  Verifikationswegs übersprungen wird, bekommt **kein** Statuslabel: es wartet auf keinen anderen,
-  sondern auf eine Klärung — das zeigt KIBO über das Freigabelabel.
-- **Beim Start (0a) aufräumen:** `status/in-arbeit` an Tickets dieser Mission, die ein früherer,
-  abgebrochener Lauf hinterlassen hat, nimmt der Lauf ab; `status/blockiert` an Missionszielen, deren
-  Blocker inzwischen geschlossen ist, ebenso. Ein Ticket, das der Lauf wieder aufgreift, verliert
-  `status/haengt` beim Start seines Ingenieurs.
-- **Fehlt ein Label im Repository**, legt der Lauf es an — mit den Farben und Beschreibungen aus
-  `references/forge.md`, damit KIBO in allen Projekten gleich aussieht.
-- Befehle je Forge: `references/forge.md`, „Statuslabels".
+Ein Missionsziel, das wegen eines fehlenden Labels, einer fehlenden Abnahmeliste oder eines fehlenden
+Verifikationswegs übersprungen wird, bekommt **kein** Statuslabel: es wartet auf eine Klärung, nicht auf ein
+Ticket — das zeigt KIBO über das Freigabelabel. Ein Ticket, das der Lauf wieder aufgreift, verliert `haengt`
+beim Start seines Ingenieurs (`Set in-arbeit` nimmt es ab). Fehlt `epic_label` im Repository, legt
+`status.ps1 -Repo <owner/name> -Action Ensure -EpicLabel <epic_label>` es an. Andere Forges und Nachzählen:
+`references/forge.md`, „Statuslabels".
 
 ---
 
@@ -181,11 +173,12 @@ Wer was macht, folgt einer festen Leiter; die Agent-Typen liegen im Skill-Reposi
 | Ingenieur nach Eskalation aus *Urteil* | `ingenieur-urteil-hoch` | Opus, hoch |
 | Erster Offizier *mechanisch* und *Standard* | `erster-offizier-standard` | Sonnet, hoch |
 | Erster Offizier *Urteil* | `erster-offizier-urteil` | Opus, mittel |
+| Erster Offizier nach Eskalation aus *Urteil* | `erster-offizier-urteil-hoch` | Opus, hoch |
+| Sicherheitslinse, Runde 1 auf einem Risikopfad (4b) | `sicherheitslinse` | Opus, hoch |
 
 Der Erste Offizier ist nie schwächer als der Ingenieur. **Opus mit hoher Denkstufe gibt es nur als
-letzte Stufe einer Eskalation.** Fehlt ein Agent-Typ in der Sitzung, startest du
-`general-purpose` mit dem `model` aus der Tabelle (die Denkstufe erbt er dann von dir) und sagst
-das im Plan.
+letzte Stufe einer Eskalation und für die Sicherheitslinse (4b).** Fehlt ein Agent-Typ in der Sitzung (auch `erster-offizier-urteil-hoch`), startest du
+`general-purpose` mit dem `model` aus der Tabelle (die Denkstufe erbt er dann von dir) und sagst das im Plan.
 
 **Paketklasse.** Jedes Paket bekommt beim Schneiden (2a) eine, in allen Modi:
 
@@ -201,8 +194,8 @@ Im Zweifel die höhere. Der Adapter darf hochstufen (`min_package_class`, oder P
 
 **Eskalation.** Meldet der Erste Offizier eine **strukturelle** Abweichung, läuft die nächste Runde eine
 Stufe höher: *mechanisch* → *Standard* → *Urteil* → `ingenieur-urteil-hoch`; der Erste Offizier
-folgt der neuen Klasse. Ein verletzter Abnahmepunkt allein eskaliert nicht. Jede Eskalation steht
-auf der Tafel und im Abschlusskommentar — sie heißt, dass die Klasse falsch geschätzt war.
+folgt der neuen Klasse (zuletzt `erster-offizier-urteil-hoch`). Ein verletzter Abnahmepunkt allein eskaliert nicht.
+Jede Eskalation steht auf der Tafel und im Abschlusskommentar — sie heißt, dass die Klasse falsch geschätzt war.
 
 **Kundschafter** lesen nur und liefern Fundstellen; sie schreiben keinen Code, nehmen nichts ab und
 schreiben nicht in die Forge. Einsatzstellen: Behauptungen im Body prüfen (Phase 1), andere
@@ -237,14 +230,13 @@ Schreiber suchen (4b), Nachzählen (Phase 6). Dafür gilt:
   fasst es nicht an. Ein **schmutziger Worktree wird gemeldet, nicht entfernt** — dort kann Arbeit
   liegen. Das Ergebnis, eine JSON-Liste, nennt der Plan (2d). Exit 1 heißt, ein Schritt ist
   gescheitert (`failed: …` in der Liste): das Skript im Wortlaut melden, nichts von Hand nachholen
-  — ein Punkt fürs Vorab-Tor. Hintergrund: Das Ende eines Laufs erreicht eine abgestürzte Sitzung
-  nie, der Anfang des nächsten schon.
+  — ein Punkt fürs Vorab-Tor. Herkunft: `docs/herkunft.md`, „CleanupStale“.
 - `git worktree list`: nur das Hauptverzeichnis und die Worktrees **laufender** Läufe anderer
   Missionen (`epic-<andere nr>` und ihre Paket-Worktrees). Laufend heißt: ihr Zielissue trägt
   `status/in-arbeit`, oder der Auftrag nennt sie. Sie fasst der Lauf nicht an.
   Alles andere sind Reste eines früheren Laufs: melden, nicht entfernen — dort kann Arbeit liegen.
-- **Statuslabels aufräumen**, die ein früherer Lauf an Tickets dieser Mission hinterlassen hat
-  („Die Statuslabels"); fehlende Labels im Repository anlegen, `epic_label` eingeschlossen.
+- **Statuslabels aufräumen** und fehlende Labels anlegen, `epic_label` eingeschlossen („Die Statuslabels",
+  Zeile „Start (0a)“ und `Ensure`).
 
 ### 0b — Basis und Messung
 
@@ -275,7 +267,7 @@ Steht `base_branch` auf `from-issue`, läuft 0b erst, nachdem Phase 1 die Basis 
   Pfad (`graph`) — er geht in jeden Auftrag (4a, 4b). `available: false` heißt, Graphify ist
   nicht installiert oder der Adapter schaltet es ab (`code_graph: off`): Der Lauf arbeitet dann
   ohne Graph, und der Plan sagt das. Exit 1 ist ein offener Punkt, kein Tor-Punkt. Herkunft:
-  Messung vom 13.11.2026 — 31 % dessen, was Ingenieure in ihren Kontext laden, ist Suchen.
+  `docs/herkunft.md`, „Code-Graph“.
 
 ## Phase 1 — Lesen
 
@@ -432,12 +424,12 @@ warten. Ergeben die Antworten neue Punkte, werden nur diese in einer zweiten Run
 - **Übersprungene Missionsziele sofort kommentieren** — jetzt, vor dem ersten Paket: dass dieser Lauf es
   nicht bearbeitet, der genaue Grund (blockierendes Ticket mit Nummer, fehlendes Label, fehlende
   Abnahmeliste, fehlender Verifikationsweg) und **was es freischaltet**. Ist der Grund ein
-  blockierendes Ticket, bekommt das Missionsziel im selben Zug `status/blockiert`.
+  blockierendes Ticket, setzt `status.ps1 … Set -Label blockiert` es am Missionsziel im selben Zug.
 - **Kanten nachtragen:** bei `write_back_dependencies` jede aus `header` gelesene Kante, aus `body`
   nur nach Adapter oder Antwort am Tor, in die Abhängigkeiten der Forge eintragen
   (`references/forge.md`), damit andere Werkzeuge sie sehen. Nur innerhalb desselben Repositorys,
   auf GitHub nichts (`references/adapter.md`, „Auslegung").
-- Das Zielissue bekommt mit dem Eröffnungskommentar `status/in-arbeit`, in allen Modi. Eine
+- Am Zielissue `status.ps1 … Set -Label in-arbeit` mit dem Eröffnungskommentar, in allen Modi. Eine
   fremde Mission aus transitiver Auflösung nicht: es gehört nicht diesem Lauf.
 - **Das Zielissue bekommt `epic_label`**, falls es fehlt, in allen Modi — auch eine Spec ohne
   Missionsziele ist eine Mission, und KIBO wie spätere Läufe lesen es daran.
@@ -499,12 +491,12 @@ korrigiert, fährst du gezielt nach. Nie wartet ein Paket auf die Nachbarn. Eine
 (Volllauf, Andockprüfung, Slot-Fahrt) legst du in den Hintergrund und führst inzwischen die anderen
 Pakete weiter; kann er länger als 50 Minuten dauern, startest du daneben den Wecker aus 4a („Warm
 bleiben“, auch bei Nachprüfung und Andockprüfung); „nie zwei Vollläufe gleichzeitig" (4c) bleibt.
-Herkunft: Messung vom 18.11.2026 (hexanite #240/#241) — in 70 % der Laufzeit arbeitete weder Ingenieur noch Erster Offizier.
+Herkunft: `docs/herkunft.md`, „Das Fenster gleitet“.
 
 ### Die RAM-Bremse (#37)
 
 Ist der Speicher des Windows-Rechners voll, stürzt er ab und reißt alle laufenden Pakete mit
-(Mission #34). Deshalb misst du **vor jedem Paketstart** — in 4a und beim Nachrücker (Phase 5,
+(Regel 10). Deshalb misst du **vor jedem Paketstart** — in 4a und beim Nachrücker (Phase 5,
 Punkt 3); eine Nachricht, die mehrere Pakete startet, braucht eine Messung:
 
 ```
@@ -513,9 +505,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File <skill>/scripts/ram.ps1 -Rep
 
 Ausgabe ist ein JSON-Objekt: `percent_used`, `free_gb`, `total_gb`, `level`. Ab **75 %** belegt
 ist es `warn`, ab **85 %** `hold`, und bei weniger als **4 GB** frei mindestens `warn`; das sind
-die Standards der drei Werte, die der Adapter einstellt (`ram_warn_percent`, `ram_hold_percent`,
-`ram_min_free_gb`, `references/adapter.md`, „Infrastruktur und Verifikation"). „Frei" ist, was Windows sofort vergeben kann — der Wert „Verfügbar" des
-Task-Managers. Der Grund für Prozent mit Boden: `scripts/ram.ps1`, Kopfkommentar.
+die Standards der drei Werte, die der Adapter einstellt (`references/adapter.md`, „Infrastruktur und
+Verifikation"); was „frei“ heißt und warum Prozent mit Boden: `scripts/ram.ps1`, Kopfkommentar.
 
 | `level` | Du tust |
 |---|---|
@@ -527,16 +518,12 @@ Jeder Messwert steht auf der Lauftafel (`references/lauftafel.md`, „RAM-Messun
 Messung fehl (Exit 1), ist das ein Glut-Punkt, und das Paket startet nicht ohne Messwert.
 
 **Unter dem Flotten-Treiber** fragst du bei `hold` nicht selbst: du beendest den Zug mit einem
-Frageblock der Phase `ram` (`flotte/references/bloecke.md`), Optionen
-„warten bis `ok`" (Empfehlung) und „trotz `hold` starten". Die Antwort ist immer `warten`.
-Dann startest du nichts und beendest den Zug ohne Block; du setzt fort, wenn `weiter` kommt (`ok`
-oder eine Freigabe, die nur der Mensch von sich aus gibt), und misst nicht noch einmal. Schlägt die
-Messung fehl, geht derselbe Block hinaus, mit dem Fehlertext statt des Messwerts.
+Frageblock der Phase `ram`; Optionen und was danach gilt: `flotte/references/bloecke.md`, „Meldet ein Lauf `hold`“.
 
 ### Gestufte Verifikation und der Slot (#38)
 
 Die meisten Projekte brauchen für Tests keinen Stack; der volle Stack läuft **einmal zur Abnahme**
-statt je Paket (Mission #34: der RAM des Rechners läuft voll). Deshalb zwei Stufen:
+statt je Paket (Regel 12). Deshalb zwei Stufen:
 
 | Stufe | Was | Wer, wo, wann | Befehle |
 |---|---|---|---|
@@ -551,7 +538,7 @@ Texte der Oberfläche oder eine Schnittstelle, deren Antwort eine geänderte Ans
 das Paket nur API, Daten, Tests oder Doku, entfällt die Fahrt, auch wenn der Verifikationsweg
 pauschal eine Sichtprüfung nennt: Der Punkt wird über Tests belegt und in der Abnahmeliste als
 „per Test belegt, nicht gesichtet" geführt (4c); gesichtet wird er mit der Abnahme in Phase 6.
-Herkunft: Messung vom 18.11.2026 — eine Slot-Fahrt kostete 10 bis 13 Minuten je Paket, seriell.
+Herkunft: `docs/herkunft.md`, „Slot-Fahrt“.
 
 **Der Slot** ist die Erlaubnis, einen vollen Stack zu betreiben, und es gibt ihn im Projekt nur
 einmal (Regel 12). Du nimmst ihn, bevor du einen vollen Stack startest, und gibst ihn frei, sobald
@@ -567,10 +554,9 @@ Läufe ab: offener Punkt (#38).
 
 Ein Subagent je Paket (`Agent`, `subagent_type` nach Paketklasse, `run_in_background: true`;
 mehrere Starts in **einer** Nachricht), davor die Messung
-der RAM-Bremse. Mit dem Start bekommt das Paket-Ticket `status/in-arbeit`
-und wird nachgelesen (im Modus `spec` ohne Missionsziele trägt es die Spec schon). Das gilt für jeden
-Start, auch für den Nachrücker nach einem Andocken (5, Punkt 3) — dort, mitten in der
-Andock-Checkliste, fällt es am leichtesten aus. Er hat deinen Kontext nicht; sein Auftrag enthält
+der RAM-Bremse. Mit dem Start setzt `status.ps1 … Set -Label in-arbeit` das
+Paket-Ticket („Die Statuslabels"; im Modus `spec` ohne Missionsziele trägt es die Spec schon) — bei jedem
+Start, auch beim Nachrücker (5, Punkt 3). Er hat deinen Kontext nicht; sein Auftrag enthält
 alles **ausgeschrieben**:
 
 - Den absoluten Pfad seines Worktrees samt `port` und `isolation` aus dem JSON von `Up` und die
@@ -608,7 +594,7 @@ alles **ausgeschrieben**:
   (`jest <dateien>`, `--findRelatedTests` oder das Gegenstück der Suite). Am Ende **genau ein**
   Volllauf je betroffener Suite, **als Hintergrundbefehl mit Logdatei**, deren Ende er liest, wenn
   die Meldung kommt — kein `sleep`, keine Schleife, kein Neustart, kein Zerlegen. **Ein Aufruf über
-  10 Minuten im Vordergrund ist verboten**: sein Ergebnis kommt nie an (#190, 23.11.2026). Protokoll
+  10 Minuten im Vordergrund ist verboten**: sein Ergebnis kommt nie an (#190). Protokoll
   in den Bericht; die Agent-Dateien der Ingenieure verweisen hierher — schreib den Punkt aus.
 - **Warm bleiben (#211):** Kann eigene Hintergrundarbeit (Volllauf, Andockprüfung, Subagent) länger
   als 50 Minuten dauern, startest du daneben `<skill>/scripts/wecker.ps1` (Aufruf im Kopf des Skripts)
@@ -662,7 +648,7 @@ Drei Dinge, in einer Kette ein viertes, schreibst du ihm ausdrücklich in den Au
 **Der Erste Offizier fährt keinen Volllauf.** Er prüft Zahlen und Protokoll des Ingenieurs gegen die
 Ausgangszahlen, fährt gezielt die betroffenen Tests und seine Gegenproben; Rot in Dateien, die das
 Paket nicht berührt, wertet er nach dem Lastflake-Absatz in 4c. Den Volllauf je Paket fährst du in
-4c; ein zweiter im Review kostet Minuten und fand bisher nichts Neues. Schreib das ausdrücklich in
+4c (Herkunft: `docs/herkunft.md`, „Kein zweiter Volllauf“). Schreib das ausdrücklich in
 den Auftrag: Die Agent-Dateien der Ersten Offiziere verweisen auf diesen Absatz und auf 4c.
 
 Er **korrigiert selbst, aber nur im Kleinen**: Benennung, Kommentar, ein fehlender Testfall, ein
@@ -678,27 +664,31 @@ konkretem Fall und kleinster Korrektur; die Form steht in den Agent-Dateien der 
 Muss-Befund löst eine Runde aus.** Sollte und Kann, die er nicht selbst korrigiert hat, gehen als
 offene Punkte in den Kommentar am Ticket (Phase 5, Punkt 4).
 
+**Sicherheitslinse** (Versuch, #276). Nennt `git -C <worktree> status --porcelain --untracked-files=all -- <risk_paths>`
+eine Datei (Adapter), prüft in Runde 1 neben dem Ersten Offizier die Sicherheitslinse; kein Modell
+entscheidet darüber. Ihr Auftrag: nur Diff-Befehl, neue Dateien, Risikopfade. Ein Muss der Linse ohne
+roten Test oder Reproduktion zählt als Sollte; beide Befundlisten gehen als eine an den Ingenieur, ab
+Runde 2 prüft nur der Erste Offizier, mit den Muss der Linse im Auftrag.
+
 **Kehrt ein Subagent ohne Bericht zurück** — er „wartet auf eine Benachrichtigung", hat einen
 Befehl in den Hintergrund gelegt oder bricht mitten in der Arbeit ab —, dann steht er: Niemand
 weckt ihn. Du setzt ihn sofort einmal fort (`SendMessage` an seine Agent-ID: den Befehl im
 Vordergrund fahren, dann berichten). Kommt wieder kein Bericht in der verlangten Form, ist die
 Runde verbraucht, und ein neuer Agent übernimmt mit dem Stand im Worktree. Das gilt für
-Ingenieure wie Erste Offiziere. Herkunft: Lauf BRIQNET #574, 09.11.2026 — ein Erster Offizier endete so, und
-der Lauf stand 248 Minuten, bis der Mensch nachfragte.
+Ingenieure wie Erste Offiziere. Herkunft: `docs/herkunft.md`, „Subagent ohne Bericht“.
 
 ### 4c — Verifikation durch dich
 
 Fahre den Verifikationsweg selbst im Worktree des Pakets; glaub ihn nicht dem Bericht. Dazu
 gehört ein **Volllauf je betroffener Suite** — der einzige des Pakets neben dem des Ingenieurs.
 Deine Vollläufe fährst du **nacheinander, nie zwei gleichzeitig**, auch nicht über mehrere
-Pakete: Jeder Lauf belegt je Worker Speicher, und die Ingenieure fahren ihre daneben (Mission #34).
+Pakete: Jeder Lauf belegt je Worker Speicher, und die Ingenieure fahren ihre daneben (Regel 12).
 **Dieselbe Suite fährst du je Paket nur einmal voll.** Fährt ein Prüfbefehl, den du für das Paket
 ohnehin fährst (`pre_commit_checks`, eine Andockprüfung des Projekts), die betroffene Suite schon
 voll, **ist das dein Volllauf** — du fährst sie nicht zusätzlich einzeln davor. Wählt dieser
 Befehl nur einen Teil der Suite aus (Gruppen nach Pfad), gilt er als Volllauf des Pakets, und der
 ganze Lauf folgt in Phase 6. Der Vergleich gegen die Ausgangszahlen unten gilt für diesen Lauf
-genauso. Herkunft: Messung vom 18.11.2026 — nach dem Ersten Offizier folgten je Paket rund 21 Minuten
-Nachprüfung und danach eine Andockprüfung von 8 bis 30 Minuten über dieselben Tests.
+genauso. Herkunft: `docs/herkunft.md`, „Dieselbe Suite“.
 Bei einem Wächter oder Tor fährst du auch die Gegenprobe. Bekannt rote Suiten (`known_red`) sind
 kein Grund, neues Rot zu akzeptieren, und eine bekannt rote Suite, die das Paket berührt, wird
 nicht ignoriert.
@@ -709,17 +699,17 @@ deinem Volllauf hier und dem Protokoll des Ingenieurs, nicht aus einem Lauf des 
 
 Dasselbe gilt für den **Lint-Stand**: Fehler und Warnungen je betroffenem Modul vor und nach dem
 Paket, mit `lint_commands` gemessen. **Neue Befunde in geänderten Dateien sind ein Befund**, auch
-wenn der Lint-Befehl mit 0 endet.
+wenn der Lint-Befehl mit 0 endet. **Entwischtes trägst du ein:** Findet Volllauf (4c), Abnahme (Phase
+6), Nacharbeit oder Nachtlauf einen Fehler, den der Erste Offizier hätte sehen können, schreibst du
+`flotte entwischt <repo> <paket|-> <volllauf|abnahme|nacharbeit|nachtlauf> <fund>` (`-` ohne
+erkennbares Paket); `flotte messen` zählt es je Paketklasse (#275).
 
 **Rot nur in Dateien, die das Paket nicht berührt, und einzeln grün = Lastflake:** vermerken, nicht
 als Befund werten. Setzt der Testbefehl des Adapters eine Worker-Grenze (etwa `--maxWorkers`), gilt
 sie auch für den Einzellauf.
 
-**Sichtprüfung ohne gezeichnetes Fenster.** Zeichnet das Browserfenster nicht (Screenshot und
-Klick auf Koordinaten scheitern), gehen Klicks per Skript und der Text aus dem Seitenbaum weiter;
-was so nicht erreichbar ist — etwa Zeilen eines virtualisierten Grids, die ohne Zeichnen nicht
-entstehen —, wird über vorhandene oder neue Tests belegt und in der Abnahmeliste als **„per Test
-belegt, nicht gesichtet"** gekennzeichnet, nie stillschweigend als gesichtet abgehakt.
+**Sichtprüfung ohne gezeichnetes Fenster:** Verfahren in `references/sichtpruefung.md`; was so nicht
+erreichbar ist, heißt **„per Test belegt, nicht gesichtet"**, nie stillschweigend gesichtet.
 
 ### 4d — Commit auf dem Paket-Branch
 
@@ -739,27 +729,25 @@ damit jedes spätere Paket schon auf ihm beginnt.
    als du in 4c geprüft hast.** Endet `git diff --quiet agent/<nr>-<slug> HEAD` mit 0, ist der
    Baum nach dem Andocken derselbe wie im Paket-Worktree (kein anderes Paket wurde dazwischen
    angedockt), und der Lauf entfällt; das steht mit dem Befehl im Kommentar (Punkt 4). Herkunft:
-   Messung vom 12.11.2026 — KOKOS #283 fuhr 16 Vollläufe für 7 Pakete. Rot heißt: nicht
-   weiterrücken — das Andocken
+   `docs/herkunft.md`, „Lauf nach dem Andocken“. Rot heißt: nicht weiterrücken — das Andocken
    mit `git revert -m 1` als eigenen Commit zurücknehmen und das Paket zurücklassen (unten). Dann
-   wird nur der Worktree abgeräumt,
-   der Branch bleibt (`references/worktree.md`, „Abräumen").
+   wird nur der Worktree abgeräumt, der Branch bleibt (`references/worktree.md`, „Abräumen").
 3. Sonst den Worktree mit `Down -Package <nr>` (aus einer Shell außerhalb des Worktrees) und
    danach den Paket-Branch abräumen (`references/worktree.md`), nie `--force`. Den Code-Graphen
    mit demselben Aufruf wie in 0b neu bauen (rund 20 Sekunden, unveränderte Dateien kommen aus
    dem Cache), damit der Nachrücker den angedockten Stand sieht. Platz frei: das nächste
-   startbereite Paket startet nach 4a, **mit** Messung der RAM-Bremse und `status/in-arbeit` an
-   seinem Ticket und Nachlesen.
+   startbereite Paket startet nach 4a, **mit** Messung der RAM-Bremse und
+   `status.ps1 … Set -Label in-arbeit` an seinem Ticket.
    `git branch -d` läuft im Missions-Worktree: Aus dem Hauptverzeichnis prüft Git gegen dessen Zweig
    und verweigert.
 4. **Kommentar an das angedockte Ticket** — im Modus `tickets` und `spec` mit Missionszielen das Missionsziel, im Modus
    `spec` ohne Missionsziele die Spec. Hinein: Paket, Andock-Commit und Branch, **je Abnahmepunkt die
    Fundstelle** (Datei, Zeile, Test) statt einer Behauptung, der gefahrene Verifikationsweg mit
    echter Ausgabe und den Zahlen gegen Phase 0, was der Erste Offizier selbst korrigiert hat, was das
-   Issue vermerkt haben will, die offenen Punkte. Dazu eine Zeile **`Zeiten:`** mit den
+   Issue vermerkt haben will, die offenen Punkte (Sollte und Kann des Ersten Offiziers und der Linse). Dazu eine Zeile **`Zeiten:`** mit den
    Uhrzeiten des Pakets — Start, Ingenieur zurück, Erster Offizier zurück, abgenommen, angedockt — und
    jeder Wartezeit über fünf Minuten samt Grund (Slot, Volllauf, Antwort, Bremse). Aus diesen
-   Zeilen wird der Lauf später ausgewertet, ohne die Transkripte zu lesen. Das Missionsziel **behält** `status/in-arbeit`:
+   Zeilen wird der Lauf später ausgewertet, ohne die Transkripte zu lesen. Das Missionsziel behält `in-arbeit` (kein Aufruf):
    angedockt ist es erst im Missions-Branch, nicht auf der Basis.
 5. **Lauftafel fortschreiben** nach `references/lauftafel.md`: Zustand, Andock-Commit und Runden
    des Pakets, neu gestartete Pakete, Teststand, Abweichungen vom Plan, offene Punkte. Die
@@ -783,11 +771,11 @@ Lauf hält deswegen **nicht** an — nichts davon ist angedockt, alles ist folge
 - Branch bleibt stehen; der Worktree wird mit `Down` entfernt, ein schmutziger bleibt stehen und
   wird gemeldet.
 - Kommentar an das Ticket (wie Punkt 4): was fehlt, wo sein Branch liegt. Nach einem Revert
-  zusätzlich der Revert-Commit und der Hinweis „zurückholen = Revert des Reverts". Das Ticket
-  bekommt `status/haengt` statt `status/in-arbeit`.
+  zusätzlich der Revert-Commit und der Hinweis „zurückholen = Revert des Reverts". `status.ps1 … Set -Label haengt`
+  am Ticket (nimmt `in-arbeit` ab).
 - Tafel: Zustand „nicht abgenommen", der Grund als Glut-Punkt beim Menschen.
 - Jeder Nachfolger im Graphen wird **blockiert**, auf der Tafel so markiert, sofort
-  kommentiert, mit Nennung des blockierenden Pakets, und bekommt `status/blockiert`.
+  kommentiert, mit Nennung des blockierenden Pakets, und `status.ps1 … Set -Label blockiert`.
 
 ## Phase 6 — Abschluss
 
@@ -814,6 +802,9 @@ Lauf hält deswegen **nicht** an — nichts davon ist angedockt, alles ist folge
     „übernommen von <Autor> aus <Branch>, <Original-Hash>"; Link auf die Lauftafel; die Stil-Checkliste des
     Ersten Offiziers; die offenen Punkte; die angelegten Tickets (Regel 3); je Missionsziel mit offenem Blocker der Satz aus `references/forge.md`,
     „Diese Gitea-Instanz" (412).
+  - **`## Nach dem Andocken`** (#278), nur wenn nach dem Andocken ein Schritt des Menschen bleibt (eine Migration, ein Schalter, ein
+    Zugang): je Schritt eine Zeile `- [ ] <ein Satz>`. Der Treiber macht nach dem Andocken je Zeile eine Karte „Braucht dich“ auf der
+    Brücke; ohne ihn liest der Mensch den Abschnitt. Ein `nach_merge` mit Exit ≠ 0 und Adapterschlüssel `hand_paths` melden sich selbst.
   - **Andockblock**, bei `merge: nach_gate`, auch mit Checks: `merge.ps1` dockt nur mit ihm an
     (`references/adapter.md`, „Andocken"). Er steht unter genau `gate_heading` (Standard `## Gate`),
     nicht unter „Verifikation" oder „Prüfung", als Codeblock mit der Ausgabe der Andockprüfung:
@@ -834,12 +825,8 @@ Lauf hält deswegen **nicht** an — nichts davon ist angedockt, alles ist folge
     `Closes #<spec>` nur bei einer Spec ohne Missionsziele, wenn **alle** User Stories abgenommen sind. Eine
     fremde Mission aus transitiver Auflösung nie.
 - **Nicht andocken.**
-- **Verbrauch messen:** `scripts/usage.ps1 -RepoRoot <startverzeichnis der sitzung> -Contains
-  'epic/<nr>-'` (Kopfkommentar des Skripts) summiert aus den Transkripten den Verbrauch je Rolle,
-  je Paket und je Agent. Hat die Sitzung mehr getan als diesen Lauf, grenzt `-Since` mit der Zeit
-  des Eröffnungskommentars ein. Das Paket liest das Skript aus der `description` des
-  `Agent`-Aufrufs — sie nennt deshalb immer die Paketnummer (`Implementer #588 …`, im Modus `spec`
-  ohne Missionsziele `Implementer #<spec>-p<k> …`; daran erkennt auch die Brücke das Paket, #151). Exit 1 ist ein offener Punkt im Bericht, kein Glut-Punkt.
+- **Verbrauch messen:** `scripts/usage.ps1` (Aufruf und Regeln: `references/lauftafel.md`, „Verbrauch messen");
+  die `description` jedes `Agent`-Aufrufs nennt dafür immer die Paketnummer (`Implementer #588 …`).
 - **Abschlusskommentar am Zielissue** (und an der fremden Mission). Hinein: Link auf
   Pull Request und Lauftafel; je Paket Ergebnis, Andock-Commit, Runden, Paketklasse und
   Eskalationen; tatsächliche gegen geplante
@@ -848,7 +835,7 @@ Lauf hält deswegen **nicht** an — nichts davon ist angedockt, alles ist folge
   `weighted` je Paket mit Paketklasse und Runden); was beim Andocken passiert, wenn der Lauf eine
   Migration enthält; und unter der festen Überschrift `### Was das Epic offen lässt`, was die
   Mission noch offen lässt.
-- Das Zielissue verliert mit dem Abschlusskommentar `status/in-arbeit`, in allen Modi.
+- Am Zielissue `status.ps1 … Clear -Label in-arbeit` mit dem Abschlusskommentar, in allen Modi.
 - **Nachzählen:** für **jede** berührte Nummer — Zielissue, fremde Mission samt mitbearbeiteten
   Tickets, jedes Missionsziel, jedes übersprungene und blockierte Ticket — prüfen, dass der Kommentar
   wirklich steht (`references/forge.md`, „Nachzählen statt annehmen") **und das Statuslabel dem

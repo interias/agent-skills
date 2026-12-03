@@ -299,6 +299,28 @@ describe('Nachprüfung B: eine Hook-Sperre blockiert das Epic nicht sofort', () 
     expect(z.epics['3'].notiz).toMatch(/Erlaubnis verweigert: Write/);
   }, T);
 
+  it('#277: a refusal in an earlier turn does not make a regular end without a block fail at it: D4 asks once, the epic still counts the rule', async () => {
+    const t = aufbau();
+    const a = sperre('Skill mission, Regel 1', 'gh pr merge 13');
+    const buch = drehbuch([lauf(3, [a.zeile, { text: 'weiter', verweigert: [a.verweigert] }, { text: 'mitten drin' }]), lauf(3, [{ text: ende(3, 13) }])]);
+    const z = await fahre(t.einstellung(buch, [3]), t.welt);
+    expect(index(t.p.zeitleiste, /Zug ohne Block, einmal nachgefragt/)).toBeGreaterThanOrEqual(0);
+    expect(index(t.p.zeitleiste, /blockiert:/)).toBe(-1);
+    expect(z.epics['3'].stufe).toBe('fertig');
+    expect(z.epics['3'].sperren).toEqual(['Skill mission, Regel 1']);
+  }, T);
+
+  it('#277: a turn ending in an unknown error still counts its hook refusal before the new try', async () => {
+    const t = aufbau();
+    const a = sperre('Skill mission, Regel 1', 'gh pr merge 13');
+    const buch = drehbuch([lauf(3, [a.zeile, { text: 'Etwas ganz Neues ging schief', fehler: true, verweigert: [a.verweigert] }], 1), lauf(3, [{ text: ende(3, 13) }])]);
+    const z = await fahre(t.einstellung(buch, [3]), t.welt);
+    expect(index(t.p.zeitleiste, /Hook-Sperre: Skill mission, Regel 1/)).toBeGreaterThanOrEqual(0);
+    expect(index(t.p.zeitleiste, /Unbekannte Ursache am Zugende, neuer Versuch 1 von 1/)).toBeGreaterThanOrEqual(0);
+    expect(z.epics['3'].stufe).toBe('fertig');
+    expect(z.epics['3'].sperren).toEqual(['Skill mission, Regel 1']);
+  }, T);
+
   it('#54: a turn ending with FLOTTE-ENDE goes on despite a refusal that is not the hook\'s, also next to a hook refusal; the refusal is an event', async () => {
     const t = aufbau();
     const a = sperre('Skill mission, Regel 1', 'gh pr merge 13');

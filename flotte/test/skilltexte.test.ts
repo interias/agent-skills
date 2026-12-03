@@ -209,3 +209,76 @@ describe('only software (24.11.2026): content goals go to the person, every plac
     expect(lies('docs/befugnisse.md')).toContain('bekommt es `ready-for-human`, nicht `ready-for-agent`');
   });
 });
+
+describe('#274: every Ingenieur has an Erster Offizier of at least his model and Denkstufe', () => {
+  // tied to the agent files and the table in mission/SKILL.md, not to a driver: they stay
+  const MODELL = ['haiku', 'sonnet', 'opus'];
+  const STUFE = ['low', 'medium', 'high'];
+  const DE = { low: 'niedrig', medium: 'mittel', high: 'hoch' } as Record<string, string>;
+  const dateien = readdirSync(fileURLToPath(new URL('../../agents', import.meta.url))).map((n) => n.replace(/\.md$/, ''));
+  const kopf = (agent: string) => {
+    const roh = readFileSync(fileURLToPath(new URL(`../../agents/${agent}.md`, import.meta.url)), 'utf8').replace(/\r\n/g, '\n');
+    return { modell: /^model: (\w+)$/m.exec(roh)![1], effort: /^effort: (\w+)$/m.exec(roh)![1] };
+  };
+  const PRUEFER: Record<string, string> = {
+    'ingenieur-mechanisch': 'erster-offizier-standard',
+    'ingenieur-standard': 'erster-offizier-standard',
+    'ingenieur-urteil': 'erster-offizier-urteil',
+    'ingenieur-urteil-hoch': 'erster-offizier-urteil-hoch',
+  };
+
+  it('every Ingenieur agent file has an Erster Offizier of the same or a higher model and effort', () => {
+    expect(Object.keys(PRUEFER).sort()).toEqual(dateien.filter((n) => n.startsWith('ingenieur-')).sort());
+    for (const [i, e] of Object.entries(PRUEFER)) {
+      expect(MODELL.indexOf(kopf(e).modell), `${e} model`).toBeGreaterThanOrEqual(MODELL.indexOf(kopf(i).modell));
+      expect(STUFE.indexOf(kopf(e).effort), `${e} effort`).toBeGreaterThanOrEqual(STUFE.indexOf(kopf(i).effort));
+    }
+  });
+
+  it('the table in mission/SKILL.md names every Ingenieur and Erster Offizier with the model and Denkstufe of its agent file', () => {
+    for (const a of dateien.filter((n) => n.startsWith('ingenieur-') || n.startsWith('erster-offizier-') || n === 'sicherheitslinse')) {
+      const { modell, effort } = kopf(a);
+      expect(skill, a).toContain(`\`${a}\` | ${modell[0].toUpperCase()}${modell.slice(1)}, ${DE[effort]} |`);
+    }
+  });
+
+  it('a missing agent type falls back to general-purpose, also for the last Erster Offizier', () => {
+    expect(skill).toContain('Fehlt ein Agent-Typ in der Sitzung (auch `erster-offizier-urteil-hoch`), startest du `general-purpose` mit dem `model` aus der Tabelle');
+  });
+});
+
+describe('#276: a Sicherheitslinse checks round 1 on a risk path, as a trial', () => {
+  const linse = lies('agents/sicherheitslinse.md');
+  const adapterMd = lies('mission/references/adapter.md');
+  const roh = readFileSync(fileURLToPath(new URL('../../agents/sicherheitslinse.md', import.meta.url)), 'utf8').replace(/\r\n/g, '\n');
+
+  it('the agent file: Opus, high, fresh context, only the diff and the new files', () => {
+    expect(roh).toMatch(/^name: sicherheitslinse$/m);
+    expect(roh).toMatch(/^model: opus$/m);
+    expect(roh).toMatch(/^effort: high$/m);
+    expect(linse).toContain('Du siehst nur den Diff und die neuen Dateien');
+  });
+
+  it('the agent file: a Muss only with a red test or a reproduction, else at most Sollte; the report in the form flotte messen counts', () => {
+    expect(linse).toContain('Ein Muss gilt nur mit rotem Test oder Reproduktion, sonst ist der Befund höchstens ein Sollte');
+    expect(linse).toContain('der Gruppenname steht allein in seiner Zeile (`**Muss**`), jeder Befund beginnt mit seiner Nummer (`1. …`)');
+    expect(linse).toMatch(/endet mit `Urteil: abnahmefähig` oder `Urteil: erst <Nummern> beheben`/);
+  });
+
+  it('the adapter key risk_paths decides, by a git command, not a model', () => {
+    expect(adapterMd).toMatch(/\| `risk_paths` \|[^|]*kein Modell entscheidet[^|]*\|/);
+    expect(phase4b).toContain('`git -C <worktree> status --porcelain --untracked-files=all -- <risk_paths>`');
+    expect(phase4b).toMatch(/kein Modell entscheidet/);
+  });
+
+  it('4b: round 1 beside the Erster Offizier, one list to the Ingenieur, from round 2 only the Erster Offizier', () => {
+    expect(phase4b).toContain('prüft in Runde 1 neben dem Ersten Offizier die Sicherheitslinse');
+    expect(phase4b).toContain('beide Befundlisten gehen als eine an den Ingenieur');
+    expect(phase4b).toContain('ab Runde 2 prüft nur der Erste Offizier');
+    expect(phase4b).toContain('Ein Muss der Linse ohne roten Test oder Reproduktion zählt als Sollte');
+  });
+
+  it('Opus with high effort: the last step of an escalation, and the Sicherheitslinse', () => {
+    expect(skill).toContain('**Opus mit hoher Denkstufe gibt es nur als letzte Stufe einer Eskalation und für die Sicherheitslinse (4b).**');
+  });
+});

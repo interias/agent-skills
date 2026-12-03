@@ -4,13 +4,13 @@
 // unknown command.
 
 import { adapter } from './befehle/adapter.ts';
-import { epic } from './befehle/epic.ts';
 import { forge } from './befehle/forge.ts';
 import { konten } from './befehle/konten.ts';
 import { projekt } from './befehle/projekt.ts';
 import { pruefen } from './befehle/pruefen.ts';
 import { auftrag } from './befehle/auftrag.ts';
 import { chat } from './befehle/chat.ts';
+import { entwischt } from './befehle/entwischt.ts';
 import { lernen } from './befehle/lernen.ts';
 import { messen } from './befehle/messen.ts';
 import { nachtlauf } from './befehle/nachtlauf.ts';
@@ -27,6 +27,7 @@ import { anhalten, antworten, fahren } from './treiber/treiber.ts';
 
 const befehle: Record<string, (argv: string[]) => unknown> = {
   messen,
+  entwischt: (argv) => entwischt(argv),
   bloecke,
   verbrauch,
   ressourcen: (argv) => ressourcen(argv),
@@ -38,7 +39,6 @@ const befehle: Record<string, (argv: string[]) => unknown> = {
   anhalten,
   zuschauen: (argv) => zuschauen(argv),
   adapter: (argv) => adapter(argv),
-  mission: (argv) => epic(argv),
   lernen: (argv) => lernen(argv),
   auftrag: (argv) => auftrag(argv),
   triage: (argv) => triage(argv),

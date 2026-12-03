@@ -1,5 +1,7 @@
 # Probe Missions-Programm (agent-skills#69): vorher und nachher
 
+> Historisch: `flotte mission` ist mit #281 stillgelegt; die Schlüssel `programm` und `neue_aufrufe_bis_worker` misst `flotte messen` seit #275 nicht mehr.
+
 Dieselben drei Mini-Missionen laufen in `interias/flotte-probe` zweimal **vorher** (Stufe 0, #64:
 heutiges `/mission` unter dem Treiber) und zweimal **nachher** (Stufe 4, #68: `flotte mission` unter dem
 Treiber). Gemessen wird beide Male mit `flotte messen`, Abschnitt `epic_laeufe`.

@@ -198,6 +198,15 @@ ganze Kachel. Ohne sie gibt es auf der Tafel keine Hitze. Getönt wird nach dem 
 Der Balken ist `.meter`: `<i style="width: <wert>%">` der Wert, `<u style="left: <ziel>%">` die
 Zielmarke.
 
+## Verbrauch messen
+
+`scripts/usage.ps1 -RepoRoot <startverzeichnis der sitzung> -Contains 'epic/<nr>-'` (Kopfkommentar des
+Skripts) summiert aus den Transkripten den Verbrauch je Rolle, je Paket und je Agent. Hat die Sitzung
+mehr getan als diesen Lauf, grenzt `-Since` mit der Zeit des Eröffnungskommentars ein. Das Skript liest
+das Paket aus der `description` des `Agent`-Aufrufs; sie nennt deshalb immer die Paketnummer
+(`Implementer #588 …`, im Modus `spec` ohne Missionsziele `Implementer #<spec>-p<k> …`; daran erkennt auch
+die Brücke das Paket, #151). Exit 1 ist ein offener Punkt im Bericht, kein Glut-Punkt.
+
 ## RAM-Messung (#37)
 
 Vor jedem Paketstart misst `scripts/ram.ps1` den Speicher (`SKILL.md`, „Die RAM-Bremse"). **Jeder

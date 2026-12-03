@@ -207,6 +207,9 @@ Missions-Branch, bekommt jeder Aufruf `-AdapterFile` (#38, `mission/references/w
 Basis-Branch committen**, auch nicht für einen Einzeiler in einer Textdatei — das Andocken dorthin kann
 deployen.
 
+Ist ein Punkt ein Fehler aus einem Paket der Mission, trag ihn ein: `flotte entwischt <repo> <paket|-> nacharbeit <fund>`
+(`mission/SKILL.md`, 4c); `flotte messen` zählt, was die Ersten Offiziere übersahen.
+
 Nach jeder Änderung, die Code berührt: **den Testbefehl des Projekts fahren** und gegen den in
 Phase 0 gemessenen Stand vergleichen. Auch dann, wenn du nur einen Kommentar geändert hast; eine
 Kommentarzeile im falschen Block ist ein Syntaxfehler wie jeder andere.
@@ -226,11 +229,12 @@ Der Teil, der am leichtesten ausfällt, weil sich der Punkt nach dem Commit erle
   Gitea-Instanz"), von Hand schließen, Vorgänger zuerst. Dazu
   ein Kommentar an der Mission: die Missionsziele mit ihren Andock-Commits. Bleibt eine Story offen, bleibt die
   Mission offen, und der Kommentar sagt, welche und warum.
-- **Statuslabels** (`mission/SKILL.md`, „Die Statuslabels"): Ein Ticket, dessen Glut-Punkt oder
-  Zurücklassen-Grund jetzt erledigt ist, verliert `status/haengt`; ein Ticket, dessen Blocker jetzt
-  geschlossen ist, verliert `status/blockiert`. Ein Missionsziel, das nach dem Andocken des Pull Requests
+- **Statuslabels** (`mission/SKILL.md`, „Die Statuslabels"; gesetzt wird nur mit
+  `mission/scripts/status.ps1 … Clear -Label <haengt|blockiert|in-arbeit>`): Ein Ticket, dessen Glut-Punkt oder
+  Zurücklassen-Grund jetzt erledigt ist, verliert `haengt`; ein Ticket, dessen Blocker jetzt
+  geschlossen ist, verliert `blockiert`. Ein Missionsziel, das nach dem Andocken des Pull Requests
   offen bleibt (etwa weil `Closes` scheiterte und es noch nicht von Hand zu ist),
-  verliert `status/in-arbeit`. Ein Punkt, der zum Ticket wird, ändert am alten Ticket nichts.
+  verliert `in-arbeit`. Ein Punkt, der zum Ticket wird, ändert am alten Ticket nichts.
   Unter dem Treiber geschieht das beim Andocken von selbst: Jedes Missionsziel verliert `status/in-arbeit`,
   ein offen gebliebenes (ein Rest) auch das Freigabelabel; die Mission steht dann auf „Rest offen“, und
   erst ein Rest mit neuem Freigabelabel startet sie neu.

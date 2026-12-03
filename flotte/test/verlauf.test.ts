@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 import { appendFileSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fragenUndEntscheidungen, klartextAus, kuerzePfade, maskiere, uebersetze, Verdichter, type VerlaufEintrag, Verlaufleser } from '../src/treiber/verlauf.ts';
+import { fragenUndEntscheidungen, klartextAus, kuerzePfade, maskiere, rolleVon, uebersetze, Verdichter, type VerlaufEintrag, Verlaufleser } from '../src/treiber/verlauf.ts';
 
 const LOG = readFileSync(join(import.meta.dirname, 'lauf-verlauf.jsonl'), 'utf8');
 const WT = 'C:\\Users\\nutzer\\git\\projekt-worktrees\\epic-482';
@@ -289,5 +289,12 @@ describe('review findings: more secrets, more paths, groups and open calls', () 
   it('questions get short paths too', () => {
     const [f] = fragenUndEntscheidungen(482, [{ epic: 482, nr: 1, frage: `Darf ${WT}\\a.txt weg?`, seit: '2026-11-24T07:00:00Z' }], [], [WT]);
     expect(f.text).toBe('Darf a.txt weg?');
+  });
+});
+
+describe('rolleVon', () => {
+  it('#276: the Sicherheitslinse is named as such, not as a subagent', () => {
+    expect(rolleVon('sicherheitslinse')).toBe('Sicherheitslinse');
+    expect(rolleVon('erster-offizier-urteil')).toBe('Erster Offizier');
   });
 });
