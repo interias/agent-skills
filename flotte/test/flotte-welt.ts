@@ -158,7 +158,8 @@ export function aufbau(o: Optionen = {}) {
       p.logbuch.push(opts?.eingabe ?? '');
       return ok();
     }
-    if (a === 'pr' && b === 'view' && args.join(' ').includes('headRefName')) return ok(JSON.stringify({ state: 'OPEN', ...(o.prInfo?.(nr) ?? { headRefName: `epic/${nr - 10}-x`, baseRefName: 'main', headRefOid: `bbbbbbbb${'2'.repeat(32)}`, body: GATE_BODY }) }));
+    // #272: the body for follow-up orders and the merge time of a mission with Reste come from here too, not counted as a look at the state
+    if (a === 'pr' && b === 'view' && (args.join(' ').includes('headRefName') || args.includes('body') || args.includes('mergedAt'))) return ok(JSON.stringify({ state: 'OPEN', ...(o.prInfo?.(nr) ?? { headRefName: `epic/${nr - 10}-x`, baseRefName: 'main', headRefOid: `bbbbbbbb${'2'.repeat(32)}`, body: GATE_BODY }) }));
     if (a === 'pr' && b === 'list' && args.includes('--head')) {
       const l = o.prListe?.(args[args.indexOf('--head') + 1]);
       return l === null ? { code: 1, stdout: '', stderr: 'nicht lesbar' } : ok(JSON.stringify(l ?? []));

@@ -447,6 +447,10 @@ function ebene2(t) {
   liste($('e2-liste'), items, laufHtml, paketeVerdrahten);
   // #243: what the fleet repairs itself: one yellow line each, no card, no push
   setze($('e2-selbst'), (u.selbst ?? []).map((s) => `<p class="selbst"><b>Unterwegs</b><span>${nrLink(s)} ${esc(s.kurz)}${s.warum ? ` <small>· ${esc(s.warum)}</small>` : ''}</span></p>`).join(''));
+  // #272: docked missions with open Missionsziele, each Rest with its labels and age; an older bridge report has none
+  const rest = u.rest ?? [];
+  $('rest-offen-box').hidden = !rest.length;
+  setze($('rest-offen'), rest.map(restHtml).join(''));
   const box = $('bereit');
   if (!u.bereit.length) {
     setze(box, '<span class="b-ep"><small>keins wartet</small></span>');
@@ -460,6 +464,13 @@ function ebene2(t) {
 function bereitHtml(b) {
   const nr = b.issueUrl ? `<a class="nr" href="${esc(b.issueUrl)}">#${b.nr}</a>` : `<span class="nr">#${b.nr}</span>`;
   return `<span class="b-zeile">${b.prio ? '<span class="prio">prio</span>' : ''}${nr} <span translate="no">${esc(b.titel)}</span>${b.notiz ? ` <small>· ${esc(b.notiz)}</small>` : ''}${b.prognose ? ` <small class="prognose" title="Prognose aus den gemessenen Missionen dieses Projekts, ohne Wartezeit auf Fragen">· voraussichtlich ${esc(spanne(b.prognose))}</small>` : ''}</span>${paketeHtml(b)}`;
+}
+
+// #272: a docked mission with Reste: its line with the docked PR, below it each Rest with labels and since when
+function restHtml(m) {
+  const pr = m.pr ? ` <small>· ${m.prUrl ? `<a href="${esc(m.prUrl)}">PR #${m.pr}</a>` : `PR #${m.pr}`} angedockt</small>` : '';
+  const reste = m.reste.map((r) => `<li>${r.issueUrl ? `<a class="nr" href="${esc(r.issueUrl)}">#${r.nr}</a>` : `<span class="nr">#${r.nr}</span>`}${r.labels.length ? ` <small>${r.labels.map(esc).join(', ')}</small>` : ''}${r.seit ? ` <small>· ${zeitHtml(r.seit, 'seit {}')}</small>` : ''}</li>`).join('');
+  return `<div class="b-ep"><span class="b-zeile">${nrLink(m, m.nr)} <span translate="no">${esc(m.titel)}</span>${pr}</span><ul class="reste">${reste || '<li><small>Reste nicht lesbar</small></li>'}</ul></div>`;
 }
 
 // #51: phase, round, class and times of a package; every part only when the driver reported it

@@ -310,18 +310,50 @@ describe('Drehbücher (#14)', () => {
       expect(t.p.labelWeg).toEqual([]);
     }, T);
 
-    it('a Missionsziel still open: the mission stays open, loses ready-for-agent, a comment names what is open', async () => {
+    it('a Missionsziel still open: the mission stays open as rest_offen, loses ready-for-agent, a comment names the Rest', async () => {
       const t = aufbau({ bodies: { 3: mitZielen }, zu: [22] });
-      await fahre(t.einstellung(drehbuch([lauf(3, [{ text: ende(3, 13) }])]), [3]), t.welt);
+      const z = await fahre(t.einstellung(drehbuch([lauf(3, [{ text: ende(3, 13) }])]), [3]), t.welt);
       expect(t.p.geschlossen).toEqual([]);
       expect(t.p.labelWeg).toEqual([{ nr: 3, label: 'ready-for-agent' }]);
+      // #272: not fertig: the Reste stay visible with their labels
+      expect(z.epics['3']).toMatchObject({ stufe: 'rest_offen', abgeschlossen: false, rest: [{ nr: 21, labels: [] }] });
       const k = t.p.kommentare.filter((x) => x.nr === 3 && /Mission bleibt offen/.test(x.text));
       expect(k).toHaveLength(1);
-      expect(k[0].text).toMatch(/#21/);
+      expect(k[0].text).toMatch(/Rest offen: #21\./);
       expect(k[0].text).not.toMatch(/#22/);
-      // the driver does not start a done mission again: the comment promises nothing else
-      expect(k[0].text).toMatch(/startet sie dafür nicht neu/);
-      expect(k[0].text).not.toMatch(/startet erst wieder/);
+      // #272: the comment says what starts it again
+      expect(k[0].text).toMatch(/Bekommt ein Rest wieder `ready-for-agent`, startet der Treiber die Mission neu/);
+    }, T);
+
+    it('#272: at the docking the Rest loses ready-for-agent and status/in-arbeit, a closed Missionsziel status/in-arbeit; status/haengt stays', async () => {
+      const t = aufbau({ bodies: { 3: mitZielen }, zu: [22], labels: { 21: ['ready-for-agent', 'status/in-arbeit', 'status/haengt'], 22: ['status/in-arbeit'] } });
+      const z = await fahre(t.einstellung(drehbuch([lauf(3, [{ text: ende(3, 13) }])]), [3]), t.welt);
+      expect(t.p.labelWeg).toEqual([
+        { nr: 21, label: 'ready-for-agent,status/in-arbeit' },
+        { nr: 22, label: 'status/in-arbeit' },
+        { nr: 3, label: 'ready-for-agent' },
+      ]);
+      expect(z.epics['3']).toMatchObject({ stufe: 'rest_offen', rest: [{ nr: 21, labels: ['status/haengt'] }] });
+      // without the label the Rest never restarts the mission
+      expect(z.ereignisse.some((e) => /neu eingereiht/.test(e.text))).toBe(false);
+    }, T);
+
+    it('#272: a Rest released again: the mission runs anew with a fresh PR; without the label it stays rest_offen', async () => {
+      const labels: Record<number, string[]> = { 21: [] };
+      const t = aufbau({ bodies: { 3: mitZielen }, zu: [22], labels, prInfo: (pr) => ({ headRefName: `epic/3-x`, baseRefName: 'main', headRefOid: `bbbbbbbb${'2'.repeat(32)}`, body: '' }) });
+      const z0 = leer(t.repo);
+      z0.epics['3'] = { ...neuesEpic(3), stufe: 'rest_offen', pr: 13, sitzung: 's-alt', starts: 2, rest: [{ nr: 21, labels: [], seit: '2026-11-20T10:00:00.000Z' }] } as never;
+      schreibeZustand(flotteDir(t.repo), z0);
+      // no label on the Rest: nothing starts
+      const z1 = await fahre(t.einstellung(drehbuch([]), [3]), t.welt);
+      expect(z1.epics['3']).toMatchObject({ stufe: 'rest_offen', pr: 13, rest: [{ nr: 21, seit: '2026-11-20T10:00:00.000Z' }] });
+      expect(z1.ereignisse.some((e) => /neu eingereiht/.test(e.text))).toBe(false);
+      // the person releases the Rest again: a fresh run docks PR 14
+      labels[21] = ['ready-for-agent'];
+      const z2 = await fahre(t.einstellung(drehbuch([lauf(3, [{ text: ende(3, 14) }])]), [3]), t.welt);
+      expect(z2.ereignisse.some((e) => /Rest #21 wieder mit ready-for-agent: Mission neu eingereiht/.test(e.text))).toBe(true);
+      expect(z2.epics['3']).toMatchObject({ pr: 14, starts: 1 });
+      expect(z2.epics['3'].sitzung).not.toBe('s-alt');
     }, T);
 
     it('a Missionsziel whose state cannot be read is unknown: nothing written; a later start closes the mission once all are closed', async () => {
@@ -329,7 +361,7 @@ describe('Drehbücher (#14)', () => {
       const unlesbar = [21];
       const t = aufbau({ bodies: { 3: mitZielen }, zu, unlesbar });
       const z = await fahre(t.einstellung(drehbuch([lauf(3, [{ text: ende(3, 13) }])]), [3]), t.welt);
-      expect(z.epics['3']).toMatchObject({ stufe: 'fertig', abgeschlossen: false });
+      expect(z.epics['3']).toMatchObject({ stufe: 'rest_offen', abgeschlossen: false });
       expect(t.p.geschlossen).toEqual([]);
       expect(t.p.labelWeg).toEqual([]);
       expect(z.ereignisse.some((e) => /Stand von #21 nicht lesbar/.test(e.text))).toBe(true);
@@ -347,11 +379,29 @@ describe('Drehbücher (#14)', () => {
       schreibeZustand(flotteDir(t.repo), z0);
       const z = await fahre(t.einstellung(drehbuch([]), [3]), t.welt);
       expect(z.epics['3'].abgeschlossen).toBe(false);
+      // #272: a mission an older driver set to fertig gets its Reste at the start, without a migration
+      expect(z.epics['3']).toMatchObject({ stufe: 'rest_offen', rest: [{ nr: 21, labels: [] }] });
+      expect(typeof z.epics['3'].rest?.[0].seit).toBe('string');
       expect(t.p.labelWeg).toEqual([]);
       expect(t.p.kommentare.filter((k) => k.nr === 3)).toEqual([]);
       zu.push(21);
-      await fahre(t.einstellung(drehbuch([]), [3]), t.welt);
+      const z2 = await fahre(t.einstellung(drehbuch([]), [3]), t.welt);
       expect(t.p.geschlossen.map((g) => g.nr)).toEqual([3]);
+      expect(z2.epics['3']).toMatchObject({ stufe: 'fertig', rest: null });
+    }, T);
+
+    it('#272: a follow-up order in the PR is created after the docking with the order writer, released, and named on the mission', async () => {
+      const entwurf = '# Missionsziel: Schneller speichern\n\n## Abnahmekriterien\n- [ ] p95 unter 400 ms\n\n## Verifikationsweg\nmessen';
+      const body = `## Offen\n- Folgeticket\n\n<details><summary>Folgeauftrag: Schneller speichern</summary>\n<!-- flotte:folgeauftrag -->\n\n${entwurf}\n</details>\n`;
+      const t = aufbau({ adapter: 'merge: mensch\nissue_form: spec', prInfo: () => ({ headRefName: 'epic/3-x', baseRefName: 'main', headRefOid: `bbbbbbbb${'2'.repeat(32)}`, body }) });
+      await fahre(t.einstellung(drehbuch([lauf(3, [{ text: ende(3, 13) }])]), [3]), t.welt);
+      // the other issue create is the fleet logbook
+      const angelegt = t.p.aufrufe.filter((a) => a[0] === 'gh' && a[1] === 'issue' && a[2] === 'create' && !a.includes('Flottenlogbuch'));
+      expect(angelegt).toHaveLength(1);
+      expect(angelegt[0]).toEqual(expect.arrayContaining(['Schneller speichern', 'epic', 'ready-for-agent']));
+      const k = t.p.kommentare.filter((x) => x.nr === 3 && /Folgeaufträge \(Flotte\)/.test(x.text));
+      expect(k).toHaveLength(1);
+      expect(k[0].text).toContain('angelegt: #99');
     }, T);
 
     it('a mission merged before but still open is closed at the next start, once', async () => {
@@ -374,7 +424,7 @@ describe('Drehbücher (#14)', () => {
     expect(t.p.merges).toEqual([]);
     expect(t.p.kommentare.filter((k) => k.nr === 3 && k.text.startsWith('**PR bereit'))).toHaveLength(1);
     // four polls until the merge, then one more before the branches on the forge go (#203)
-    expect(t.p.aufrufe.filter((a) => a[0] === 'gh' && a[1] === 'pr' && a[2] === 'view' && !a.join(' ').includes('headRefName')).length).toBe(5);
+    expect(t.p.aufrufe.filter((a) => a[0] === 'gh' && a[1] === 'pr' && a[2] === 'view' && !a.join(' ').includes('headRefName') && !a.includes('body')).length).toBe(5);
     expect(z.epics['3']).toMatchObject({ stufe: 'fertig', pr: 13 });
   }, T);
 

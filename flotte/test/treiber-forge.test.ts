@@ -46,11 +46,11 @@ describe.each(FORGEN)('the driver through the forge layer: %s', (_, zugriff) => 
     expect(prZustand(z, 5)).toMatchObject({ state: 'MERGED' });
     a.offen = false;
     c.offen = false;
-    expect(missionAbschliessen(z, 1, 5, 'ready-for-agent')).toEqual({ text: 'Mission geschlossen nach dem Andocken von PR #5', endgueltig: true });
+    expect(missionAbschliessen(z, 1, 5, 'ready-for-agent')).toEqual({ text: 'Mission geschlossen nach dem Andocken von PR #5', endgueltig: true, rest: [] });
     expect(mission.offen).toBe(false);
     expect(mission.kommentare.at(-1)!.body).toContain(`Pull Request #5 ist angedockt: ${z.prLink(5)}`);
     expect(mission.kommentare.at(-1)!.body).toContain('Alle Missionsziele sind geschlossen: #2, #3.');
-    expect(missionAbschliessen(z, 1, 5, 'ready-for-agent')).toEqual({ text: 'Mission ist schon geschlossen', endgueltig: true });
+    expect(missionAbschliessen(z, 1, 5, 'ready-for-agent')).toEqual({ text: 'Mission ist schon geschlossen', endgueltig: true, rest: [] });
   });
 
   it('one Missionsziel still open: the mission stays open and loses the ready label, at a later start nothing changes', () => {
@@ -59,12 +59,39 @@ describe.each(FORGEN)('the driver through the forge layer: %s', (_, zugriff) => 
     mission.labels.push('ready-for-agent');
     const z = zugriff(b);
     a.offen = false;
-    expect(missionAbschliessen(z, 1, 5, 'ready-for-agent', true)).toEqual({ text: 'Mission bleibt offen (#3 offen), beim Start nichts geändert', endgueltig: false });
+    expect(missionAbschliessen(z, 1, 5, 'ready-for-agent', true)).toEqual({ text: 'Mission bleibt offen (Rest offen: #3), beim Start nichts geändert', endgueltig: false, rest: [{ nr: 3, labels: ['prio/hoch'] }] });
     expect(mission.labels).toContain('ready-for-agent');
-    expect(missionAbschliessen(z, 1, 5, 'ready-for-agent')).toEqual({ text: 'Mission bleibt offen (#3 offen), ready-for-agent abgenommen', endgueltig: false });
+    expect(missionAbschliessen(z, 1, 5, 'ready-for-agent')).toEqual({ text: 'Mission bleibt offen (Rest offen: #3), ready-for-agent abgenommen', endgueltig: false, rest: [{ nr: 3, labels: ['prio/hoch'] }] });
     expect(mission).toMatchObject({ offen: true, labels: ['epic'] });
-    expect(mission.kommentare.at(-1)!.body).toContain('Noch offen: #3.');
+    expect(mission.kommentare.at(-1)!.body).toContain('Rest offen: #3.');
+    // #272: the comment says how the mission starts again
+    expect(mission.kommentare.at(-1)!.body).toContain('Bekommt ein Rest wieder `ready-for-agent`, startet der Treiber die Mission neu');
     expect(mission.kommentare.at(-1)!.body).toContain(z.prLink(5));
+  });
+
+  it('#272: at the docking every Missionsziel loses status/in-arbeit, a Rest also the ready label; status/haengt stays; a later start takes nothing off', () => {
+    const b = bestand();
+    const { a, c } = lage(b);
+    a.offen = false;
+    a.labels = ['status/in-arbeit'];
+    c.labels = ['ready-for-agent', 'status/in-arbeit', 'status/haengt'];
+    b.labels.push('status/in-arbeit', 'status/haengt');
+    const z = zugriff(b);
+    expect(missionAbschliessen(z, 1, 5, 'ready-for-agent', true)?.rest).toEqual([{ nr: 3, labels: ['ready-for-agent', 'status/in-arbeit', 'status/haengt'] }]);
+    expect(a.labels).toEqual(['status/in-arbeit']);
+    expect(missionAbschliessen(z, 1, 5, 'ready-for-agent')?.rest).toEqual([{ nr: 3, labels: ['status/haengt'] }]);
+    expect(a.labels).toEqual([]);
+    expect(c.labels).toEqual(['status/haengt']);
+  });
+
+  it('#272: Missionsziele only as sub-issues (no checklist in the body): an open one keeps the mission open', () => {
+    const b = bestand();
+    const { mission, a } = lage(b);
+    mission.body = 'Ohne Liste.';
+    a.offen = false;
+    const z = zugriff(b);
+    expect(missionAbschliessen(z, 1, 5, 'ready-for-agent')).toMatchObject({ endgueltig: false, rest: [{ nr: 3 }] });
+    expect(mission.offen).toBe(true);
   });
 
   it('a mission the forge cannot read is not closed: null, tried again later', () => {

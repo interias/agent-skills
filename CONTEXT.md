@@ -21,6 +21,12 @@ Eine Mission, die in sieben festen Abschnitten beschreibt, was gebaut wird. Hat 
 schneidet der Lauf die Pakete selbst daraus.
 _Avoid_: PRD, Konzept
 
+**Rest**:
+Ein Missionsziel, das nach dem Andocken des Missions-PR offen bleibt. Eine Mission mit Resten steht
+auf „Rest offen“ (Zustand `rest_offen`), nicht auf fertig; ein Rest, der wieder Warp frei bekommt,
+startet die Mission neu.
+_Avoid_: Restticket, verwaistes Ziel
+
 ### Arbeitsteilung
 
 **Paketklasse**:

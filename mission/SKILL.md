@@ -89,7 +89,7 @@ Flotten-Treiber.
 2. **Gepusht wird nur nach `push_remote`**, nie auf eines der `forbidden_remotes` — jedes andere
    Remote liegt außerhalb der Forge, in der der Pull Request geprüft wird. Durch Hook durchgesetzt.
 3. **Der Erste Offizier legt keine Issues an**, Funde außerhalb des Pakets gehen an dich.
-   Ein neues Ticket nur, wenn der Mensch gebraucht wird: ein Befund, der eine Entscheidung von der Liste „Beim Menschen“ verlangt (Sicherheit und Zugänge, ein Bruch mit einer Architekturentscheidung, was nach außen geht) oder den Ablauf des Projekts ändert. Arbeit, die klar ist und nach Zeit und Umfang angemessen ist, wird in der Mission erledigt, bevor sie andockt: zuerst gefundene Fehler und was zum Missionsziel gehört. Klare Arbeit, die dafür zu groß ist, wird ein Issue mit `epic` und dem Freigabelabel, nicht `needs-triage`. Ein Wunsch ohne beobachteten Schaden wird verworfen: eine Zeile unter „Verworfen“ im Missions-PR, kein Ticket. Jedes Ticket für den Menschen trägt `needs-triage` und einen Satz zur Ursache, und der Missions-PR listet die angelegten Tickets. Eine Ticketfrage geht nicht an den Menschen.
+   Ein neues Ticket nur, wenn der Mensch gebraucht wird: ein Befund, der eine Entscheidung von der Liste „Beim Menschen“ verlangt (Sicherheit und Zugänge, ein Bruch mit einer Architekturentscheidung, was nach außen geht) oder den Ablauf des Projekts ändert. Arbeit, die klar ist und nach Zeit und Umfang angemessen ist, wird in der Mission erledigt, bevor sie andockt: zuerst gefundene Fehler und was zum Missionsziel gehört. Klare Arbeit, die dafür zu groß ist, wird ein Issue mit `epic` und dem Freigabelabel, nicht `needs-triage`. Ein Wunsch ohne beobachteten Schaden wird verworfen: eine Zeile unter „Verworfen“ im Missions-PR, kein Ticket. Jedes Ticket für den Menschen trägt `needs-triage` und einen Satz zur Ursache, und der Missions-PR listet die angelegten Tickets. Eine Ticketfrage geht nicht an den Menschen. Darf die Sitzung ein solches Issue nicht anlegen, steht sein Entwurf im Format des Auftragsschreibers (`flotte/README.md`, „Aufträge“) im Missions-PR in `<details><summary>Folgeauftrag: <Titel></summary>`, erste Zeile darin `<!-- flotte:folgeauftrag -->`. Nach dem Andocken legt ihn der Treiber an, ohne Treiber der Mensch.
 4. **Datenmigration ist Handarbeit.** Eine Schema-Migration darf ein Paket schreiben; ein Skript,
    das Produktiv- oder Stammdaten umschreibt, wird vorgeschlagen, nicht ausgeführt.
 5. **Keine Testsuite wird grün gemacht, indem Tests gelöscht oder übersprungen werden.**
@@ -897,7 +897,7 @@ stehen lässt, behauptet, es liefe noch etwas.
 
 | Issue | Kommentar | Zustand danach |
 |---|---|---|
-| jedes angedockte Paket-Ticket (Missionsziel, in beiden Modi) | Andock-Commit, Fundstelle je Abnahmepunkt, Verifikation, offene Punkte | offen, `status/in-arbeit` — schließt über `Closes` |
+| jedes angedockte Paket-Ticket (Missionsziel, in beiden Modi) | Andock-Commit, Fundstelle je Abnahmepunkt, Verifikation, offene Punkte | offen, `status/in-arbeit` — schließt über `Closes`. Nach dem Andocken nimmt der Treiber `status/in-arbeit` ab; einem offen gebliebenen (Rest) auch das Freigabelabel, die Mission steht dann auf „Rest offen“, bis ein Rest mit neuem Freigabelabel sie neu startet |
 | jedes zurückgelassene Ticket | was fehlt, wo sein Branch liegt | offen, `status/haengt` |
 | jedes blockierte Ticket | das blockierende Paket | offen, `status/blockiert` |
 | jedes übersprungene Missionsziel | Grund und was es freischaltet | offen; `status/blockiert` nur, wenn ein Ticket der Grund ist |

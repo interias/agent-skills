@@ -63,7 +63,7 @@ export interface TriageWelt {
 }
 
 /** #127: the forge of a project as its adapter names it: the forge layer, and the order writer's side like flotte auftrag. */
-function forgeVon(z: TriageZiel, w: TriageWelt): { zugriff: ForgeZugriff; auftrag: Forge } {
+export function forgeVon(z: TriageZiel, w: Pick<TriageWelt, 'aufrufer' | 'abruf'>): { zugriff: ForgeZugriff; auftrag: Forge } {
   const text = adapterText(z.repo);
   const zugriff = zugriffFuer(z.repo, w.aufrufer, z.forge);
   if (zugriff.art !== 'gitea') return { zugriff, auftrag: githubForge(w.aufrufer, z.forge, z.regeln) };

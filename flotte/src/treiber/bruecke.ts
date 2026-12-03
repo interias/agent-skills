@@ -117,6 +117,8 @@ export interface BerichtEpic {
   nr: number;
   titel: string;
   stufe: EpicStufe;
+  /** #272: the open Missionsziele of a docked mission (Rest offen) with their labels and since when; the mission goes as fertig then */
+  rest?: { nr: number; labels: string[]; seit: string }[];
   konto: string | null;
   pr: number | null;
   notiz: string;

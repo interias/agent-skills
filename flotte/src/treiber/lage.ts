@@ -70,6 +70,8 @@ export interface LageEingang {
   /** #243: the cause of a halt or of a wait for the red base: its short line and the person's step replace the fixed ones */
   ursache?: Ursache | null;
   gemergtAm: string | null;
+  /** #272: rest_offen: the open Missionsziele of the docked mission */
+  rest?: { nr: number; labels: string[]; seit: string }[] | null;
   gestartetAm: string | null;
 }
 
@@ -120,6 +122,11 @@ function grundLage(e: LageEingang): Lage {
   const pr = e.pr ? `PR #${e.pr}` : 'der PR';
 
   if (e.stufe === 'gemergt' || e.stufe === 'fertig') return l('fertig', e.pr ? `${pr} angedockt` : 'fertig', e.gemergtAm);
+  if (e.stufe === 'rest_offen') {
+    // #272: docked, Missionsziele open: nothing runs; a Rest the person releases again starts the mission anew
+    const reste = (e.rest ?? []).map((r) => `#${r.nr}`);
+    return l('wartet', `${pr} angedockt, Rest offen${reste.length ? `: ${reste.join(', ')}` : ''}`, e.rest?.[0]?.seit ?? null, { text: 'Rest freigeben startet die Mission neu, sonst schließen oder liegen lassen', ziel: 'issue', ref: reste[0] ?? null });
+  }
   const u = e.ursache;
   // #243: requeueing is the step only where the catalog says so; otherwise the cause has to go first ("Erledigt")
   const uZiel = u?.knopf === 'einreihen' ? 'einreihen' : 'issue';
