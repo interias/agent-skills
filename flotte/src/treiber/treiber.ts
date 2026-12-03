@@ -310,6 +310,10 @@ export interface FlottenEpic extends EpicZustand {
   abgeschlossen?: boolean;
   /** #272: in rest_offen the open Missionsziele of the docked mission (the Reste), with labels and since when (the docking) */
   rest?: { nr: number; labels: string[]; seit: string }[] | null;
+  /** #272: the docking took every label it had to (false: tried again, no Rest restarts it meanwhile); missing for an older driver's mission */
+  resteAbgenommen?: boolean;
+  /** #272: the comment about the Reste stands at the mission; a repeated docking writes none */
+  restKommentiert?: boolean;
   /** revocations of the person for the next turn: `widerruf: <Frage> → <neue Entscheidung>` */
   widerrufe?: string[];
   /** the limit of packages at once changed on the bridge (#60), handed to the run when it is continued */
@@ -4747,6 +4751,8 @@ Dein Schritt bald: ${a.mensch_spaeter}` : text);
     await this.forgeBranchesWeg(ep);
     ep.notiz = `PR #${ep.pr} angedockt`;
     this.missionAbschliessen(ep);
+    // the docked stage on disk before issues are created: a crash in between does not dock (and create) them again
+    this.speichern();
     await this.folgeauftraege(ep);
     this.epicMessen(ep);
     const lernIssue = this.lernIssue();
@@ -4763,7 +4769,16 @@ Dein Schritt bald: ${a.mensch_spaeter}` : text);
       if (ep.abgeschlossen || ep.stufe === 'gemergt') ep.stufe = 'fertig';
       return;
     }
-    const was = missionAbschliessen(this.forge, ep.nr, ep.pr, this.adapter.ready_label, nachlauf);
+    // a docking of this driver whose labels did not all go (a Missionsziel unreadable, a removal refused) is
+    // repeated, without a second comment, before a Rest with the ready label may restart the mission
+    const nachholen = nachlauf && ep.resteAbgenommen === false;
+    const andocken = !nachlauf || nachholen;
+    const was = missionAbschliessen(this.forge, ep.nr, ep.pr, this.adapter.ready_label, !andocken, !ep.restKommentiert);
+    if (andocken) {
+      ep.resteAbgenommen = was?.abgenommen ?? false;
+      ep.restKommentiert = Boolean(ep.restKommentiert || was?.kommentiert);
+      if (nachholen && ep.resteAbgenommen) this.ereignis(ep.nr, 'Labels der Missionsziele nachträglich abgenommen (beim Andocken gescheitert)');
+    }
     ep.abgeschlossen = was?.endgueltig ?? false;
     if (ep.abgeschlossen) {
       Object.assign(ep, { stufe: 'fertig', rest: null });
@@ -4799,7 +4814,9 @@ Dein Schritt bald: ${a.mensch_spaeter}` : text);
    * mission revoked on the bridge. True when it was requeued; the caller reads the pictures anew.
    */
   restNeuEinreihen(ep: FlottenEpic): boolean {
-    if (ep.stufe !== 'rest_offen' || (this.z.widerrufen ?? []).includes(ep.nr)) return false;
+    // resteAbgenommen false: the docking of this driver left labels; only once they went may a label restart it
+    // (a mission an older driver docked has no such field and restarts by the label, as the person released it)
+    if (ep.stufe !== 'rest_offen' || ep.resteAbgenommen === false || (this.z.widerrufen ?? []).includes(ep.nr)) return false;
     const frei = (ep.rest ?? []).filter((r) => r.labels.includes(this.adapter.ready_label));
     if (!frei.length) return false;
     const nr = ep.nr;
@@ -4827,8 +4844,9 @@ Dein Schritt bald: ${a.mensch_spaeter}` : text);
   /**
    * #272: a follow-up order the run could not create itself (its session was not allowed to create an issue) stands in
    * the mission's PR as a block `<!-- flotte:folgeauftrag -->` with a draft of the order writer (mission/SKILL.md, Regel 3).
-   * After the docking the driver creates each with the order writer, released (the ticket rule: clear work too big for
-   * the mission gets epic and the ready label), and says on the mission what it created or why not. Once per docking.
+   * After the docking the driver creates each with the order writer: released (the ticket rule: clear work too big for
+   * the mission gets epic and the ready label), or with needs-triage when the marker says `mensch`; it says on the
+   * mission what it created or why not. Once per docking: the docked stage is saved before (nachMerge).
    */
   async folgeauftraege(ep: FlottenEpic): Promise<void> {
     if (!ep.pr) return;
@@ -4843,19 +4861,21 @@ Dein Schritt bald: ${a.mensch_spaeter}` : text);
     const regeln = regelnAus(adapterText(this.e.repo));
     const forge = forgeVon({ repo: this.e.repo, forge: this.e.forge, regeln }, { aufrufer: this.w.aufrufer }).auftrag;
     const zeilen: string[] = [];
-    for (const e of entwuerfe) {
+    for (const { entwurf, mensch } of entwuerfe) {
+      // the marker says the kind: clear work released (TICKET_REGEL), a ticket for the person with needs-triage
+      const art = mensch ? `\`${TRIAGE_LABEL}\`` : `\`${regeln.ready_label}\``;
       try {
-        const r = await auftragAusfuehren(e, regeln, forge, { starten: true, trocken: false });
+        const r = await auftragAusfuehren(entwurf, regeln, forge, { starten: !mensch, trocken: false });
         if (r.trocken) continue;
         const neu = [...(r.mission ? [r.mission] : []), ...r.ziele].map((i) => `#${i.nummer}`);
-        zeilen.push(`- angelegt: ${neu.join(', ')}`);
-        this.ereignis(ep.nr, `Folgeauftrag aus PR #${ep.pr} angelegt: ${neu.join(', ')}`);
+        zeilen.push(`- angelegt mit ${art}: ${neu.join(', ')}${r.hinweise.length ? ` (Hinweis: ${r.hinweise.join(' ')})` : ''}`);
+        this.ereignis(ep.nr, `Folgeauftrag aus PR #${ep.pr} angelegt mit ${art}: ${neu.join(', ')}`);
       } catch (err) {
         zeilen.push(`- nicht angelegt: ${fehlerText(err)}`);
         this.ereignis(ep.nr, `Folgeauftrag aus PR #${ep.pr} nicht angelegt: ${fehlerText(err).slice(0, 200)}`);
       }
     }
-    kommentar(this.forge, ep.nr, `**Folgeaufträge (Flotte)** — aus Pull Request #${ep.pr}, angelegt mit dem Auftragsschreiber und \`${regeln.ready_label}\`:\n${zeilen.join('\n')}`);
+    kommentar(this.forge, ep.nr, `**Folgeaufträge (Flotte)** — aus Pull Request #${ep.pr}, mit dem Auftragsschreiber:\n${zeilen.join('\n')}`);
   }
 
   /** Sparpaket, package 6: proposals from the merged run as one comment to lern_issue, applied by nobody. */

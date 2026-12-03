@@ -390,18 +390,46 @@ describe('Drehbücher (#14)', () => {
       expect(z2.epics['3']).toMatchObject({ stufe: 'fertig', rest: null });
     }, T);
 
-    it('#272: a follow-up order in the PR is created after the docking with the order writer, released, and named on the mission', async () => {
-      const entwurf = '# Missionsziel: Schneller speichern\n\n## Abnahmekriterien\n- [ ] p95 unter 400 ms\n\n## Verifikationsweg\nmessen';
-      const body = `## Offen\n- Folgeticket\n\n<details><summary>Folgeauftrag: Schneller speichern</summary>\n<!-- flotte:folgeauftrag -->\n\n${entwurf}\n</details>\n`;
+    it('#272: follow-up orders in the PR are created after the docking: clear work released, one for the person with needs-triage; the docked stage is on disk first', async () => {
+      const entwurf = (titel: string) => `# Missionsziel: ${titel}\n\n## Abnahmekriterien\n- [ ] p95 unter 400 ms\n\n## Verifikationsweg\nmessen`;
+      const body = `## Offen\n- Folgeticket\n\n<details><summary>Folgeauftrag: Schneller speichern</summary>\n<!-- flotte:folgeauftrag -->\n\n${entwurf('Schneller speichern')}\n</details>\n\n<details><summary>Folgeauftrag: Zugang klären</summary>\n<!-- flotte:folgeauftrag mensch -->\n\n${entwurf('Zugang klären')}\n</details>\n`;
       const t = aufbau({ adapter: 'merge: mensch\nissue_form: spec', prInfo: () => ({ headRefName: 'epic/3-x', baseRefName: 'main', headRefOid: `bbbbbbbb${'2'.repeat(32)}`, body }) });
+      // a crash while the issues are created must not dock (and create) again: the state on disk is docked already
+      const stufen: string[] = [];
+      const aufrufer = t.welt.aufrufer;
+      t.welt.aufrufer = (programm, args, opts) => {
+        if (programm === 'gh' && args[0] === 'issue' && args[1] === 'create' && !args.includes('Flottenlogbuch')) stufen.push(JSON.parse(readFileSync(join(flotteDir(t.repo), 'zustand.json'), 'utf8')).epics['3'].stufe);
+        return aufrufer(programm, args, opts);
+      };
       await fahre(t.einstellung(drehbuch([lauf(3, [{ text: ende(3, 13) }])]), [3]), t.welt);
+      expect(stufen).toEqual(['fertig', 'fertig']);
       // the other issue create is the fleet logbook
       const angelegt = t.p.aufrufe.filter((a) => a[0] === 'gh' && a[1] === 'issue' && a[2] === 'create' && !a.includes('Flottenlogbuch'));
-      expect(angelegt).toHaveLength(1);
+      expect(angelegt).toHaveLength(2);
       expect(angelegt[0]).toEqual(expect.arrayContaining(['Schneller speichern', 'epic', 'ready-for-agent']));
+      expect(angelegt[1]).toEqual(expect.arrayContaining(['Zugang klären', 'needs-triage']));
+      expect(angelegt[1]).not.toContain('ready-for-agent');
       const k = t.p.kommentare.filter((x) => x.nr === 3 && /Folgeaufträge \(Flotte\)/.test(x.text));
       expect(k).toHaveLength(1);
-      expect(k[0].text).toContain('angelegt: #99');
+      expect(k[0].text).toContain('angelegt mit `ready-for-agent`: #99');
+      expect(k[0].text).toContain('angelegt mit `needs-triage`: #99');
+    }, T);
+
+    it('#272: a Missionsziel unreadable at the docking keeps its ready label; once readable the driver takes it off instead of restarting the mission', async () => {
+      const unlesbar = [21];
+      const t = aufbau({ bodies: { 3: mitZielen }, zu: [22], unlesbar, labels: { 21: ['ready-for-agent'] } });
+      const z1 = await fahre(t.einstellung(drehbuch([lauf(3, [{ text: ende(3, 13) }])]), [3]), t.welt);
+      expect(z1.epics['3']).toMatchObject({ stufe: 'rest_offen', resteAbgenommen: false });
+      expect(t.p.labelWeg).toEqual([]);
+      unlesbar.length = 0;
+      const z2 = await fahre(t.einstellung(drehbuch([]), [3]), t.welt);
+      expect(z2.ereignisse.some((e) => /neu eingereiht/.test(e.text))).toBe(false);
+      expect(t.p.labelWeg).toEqual([
+        { nr: 21, label: 'ready-for-agent' },
+        { nr: 3, label: 'ready-for-agent' },
+      ]);
+      expect(z2.epics['3']).toMatchObject({ stufe: 'rest_offen', resteAbgenommen: true, restKommentiert: true });
+      expect(t.p.kommentare.filter((x) => x.nr === 3 && /Mission bleibt offen/.test(x.text))).toHaveLength(1);
     }, T);
 
     it('a mission merged before but still open is closed at the next start, once', async () => {
