@@ -118,6 +118,7 @@ wird. Die Agent-Typen liegen unter [`agents/`](../agents/).
 | Ingenieur nach einer Eskalation aus Urteil | `ingenieur-urteil-hoch` | Opus, hoch |
 | Erster Offizier *mechanisch* und *Standard* | `erster-offizier-standard` | Sonnet, hoch |
 | Erster Offizier *Urteil* | `erster-offizier-urteil` | Opus, mittel |
+| Erster Offizier nach einer Eskalation aus Urteil | `erster-offizier-urteil-hoch` | Opus, hoch |
 
 Der Erste Offizier ist nie schwächer als der Ingenieur. Der Admiral hat wenige, folgenreiche Züge; die
 Masse der Arbeit machen die Orchestratoren der Läufe und die Ingenieure. Deshalb läuft nur er auf

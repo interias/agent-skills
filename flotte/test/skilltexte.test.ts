@@ -209,3 +209,40 @@ describe('only software (24.11.2026): content goals go to the person, every plac
     expect(lies('docs/befugnisse.md')).toContain('bekommt es `ready-for-human`, nicht `ready-for-agent`');
   });
 });
+
+describe('#274: every Ingenieur has an Erster Offizier of at least his model and Denkstufe', () => {
+  // tied to the agent files and the table in mission/SKILL.md, not to a driver: they stay
+  const MODELL = ['haiku', 'sonnet', 'opus'];
+  const STUFE = ['low', 'medium', 'high'];
+  const DE = { low: 'niedrig', medium: 'mittel', high: 'hoch' } as Record<string, string>;
+  const dateien = readdirSync(fileURLToPath(new URL('../../agents', import.meta.url))).map((n) => n.replace(/\.md$/, ''));
+  const kopf = (agent: string) => {
+    const roh = readFileSync(fileURLToPath(new URL(`../../agents/${agent}.md`, import.meta.url)), 'utf8').replace(/\r\n/g, '\n');
+    return { modell: /^model: (\w+)$/m.exec(roh)![1], effort: /^effort: (\w+)$/m.exec(roh)![1] };
+  };
+  const PRUEFER: Record<string, string> = {
+    'ingenieur-mechanisch': 'erster-offizier-standard',
+    'ingenieur-standard': 'erster-offizier-standard',
+    'ingenieur-urteil': 'erster-offizier-urteil',
+    'ingenieur-urteil-hoch': 'erster-offizier-urteil-hoch',
+  };
+
+  it('every Ingenieur agent file has an Erster Offizier of the same or a higher model and effort', () => {
+    expect(Object.keys(PRUEFER).sort()).toEqual(dateien.filter((n) => n.startsWith('ingenieur-')).sort());
+    for (const [i, e] of Object.entries(PRUEFER)) {
+      expect(MODELL.indexOf(kopf(e).modell), `${e} model`).toBeGreaterThanOrEqual(MODELL.indexOf(kopf(i).modell));
+      expect(STUFE.indexOf(kopf(e).effort), `${e} effort`).toBeGreaterThanOrEqual(STUFE.indexOf(kopf(i).effort));
+    }
+  });
+
+  it('the table in mission/SKILL.md names every Ingenieur and Erster Offizier with the model and Denkstufe of its agent file', () => {
+    for (const a of dateien.filter((n) => n.startsWith('ingenieur-') || n.startsWith('erster-offizier-'))) {
+      const { modell, effort } = kopf(a);
+      expect(skill, a).toContain(`\`${a}\` | ${modell[0].toUpperCase()}${modell.slice(1)}, ${DE[effort]} |`);
+    }
+  });
+
+  it('a missing agent type falls back to general-purpose, also for the last Erster Offizier', () => {
+    expect(skill).toContain('Fehlt ein Agent-Typ in der Sitzung (auch `erster-offizier-urteil-hoch`), startest du `general-purpose` mit dem `model` aus der Tabelle');
+  });
+});

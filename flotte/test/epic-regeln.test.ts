@@ -1,7 +1,9 @@
 // The pure rules of `flotte mission` (src/epic/regeln.ts) that no script of #65 pins on its own.
 
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { bewerteAufruf, endeBlock, frageBlock, hoeher, nachpruefung, wahl } from '../src/epic/regeln.ts';
+import { bewerteAufruf, endeBlock, frageBlock, hoeher, IMPLEMENTER, nachpruefung, REVIEWER, wahl } from '../src/epic/regeln.ts';
 import { pruefeAusgabe, type Paket } from '../src/epic/schema.ts';
 import { neuerLauf, neuesPaket, paketBranch } from '../src/epic/zustand.ts';
 import { leseBlock, type FrageBlock } from '../src/werkzeuge/bloecke.ts';
@@ -19,6 +21,27 @@ function lauf(pakete: Paket[]) {
 const ergebnis = (o: Partial<LaufErgebnis>): LaufErgebnis => ({ sitzung: 's', code: 0, leerlauf: false, ergebnisse: [{ text: 'fertig', istFehler: false, grund: null, verweigert: [] }], text: 'fertig', verweigert: [], sperren: [], verbrauch: null, strukturiert: null, fehler: null, dauerMs: 0, stderr: '', ...o });
 
 describe('flotte mission, Regeln', () => {
+  it('the reviewer is never weaker than the implementer: every rung has a reviewer of at least its model and effort (mission/SKILL.md)', () => {
+    const modell = ['haiku', 'sonnet', 'opus'];
+    const effort = ['low', 'medium', 'high'];
+    for (const s of Object.keys(IMPLEMENTER) as (keyof typeof IMPLEMENTER)[]) {
+      expect(modell.indexOf(REVIEWER[s].modell), s).toBeGreaterThanOrEqual(modell.indexOf(IMPLEMENTER[s].modell));
+      expect(effort.indexOf(REVIEWER[s].effort), s).toBeGreaterThanOrEqual(effort.indexOf(IMPLEMENTER[s].effort));
+    }
+    expect(REVIEWER['urteil-hoch'].agent).toBe('erster-offizier-urteil-hoch');
+  });
+
+  it('the agent definitions match the rungs and the table in mission/SKILL.md', () => {
+    const lies = (datei: string) => readFileSync(fileURLToPath(new URL(`../../${datei}`, import.meta.url)), 'utf8');
+    const skill = lies('mission/SKILL.md');
+    for (const b of [...Object.values(IMPLEMENTER), ...Object.values(REVIEWER)]) {
+      const kopf = lies(`agents/${b.agent}.md`);
+      expect(kopf, b.agent).toMatch(new RegExp(`^model: ${b.modell}$`, 'm'));
+      expect(kopf, b.agent).toMatch(new RegExp(`^effort: ${b.effort}$`, 'm'));
+      expect(skill, b.agent).toContain(`\`${b.agent}\``);
+    }
+  });
+
   it('the window: most unlocked successors first, a tie goes to the smaller number', () => {
     const z = lauf([paket('7'), paket('3'), paket('5'), paket('8', { nach: ['7'] }), paket('9', { nach: ['7'] }), paket('6', { nach: ['5'] })]);
     expect(wahl(z, 1)).toEqual(['7']);

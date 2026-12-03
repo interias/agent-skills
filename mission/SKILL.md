@@ -181,11 +181,11 @@ Wer was macht, folgt einer festen Leiter; die Agent-Typen liegen im Skill-Reposi
 | Ingenieur nach Eskalation aus *Urteil* | `ingenieur-urteil-hoch` | Opus, hoch |
 | Erster Offizier *mechanisch* und *Standard* | `erster-offizier-standard` | Sonnet, hoch |
 | Erster Offizier *Urteil* | `erster-offizier-urteil` | Opus, mittel |
+| Erster Offizier nach Eskalation aus *Urteil* | `erster-offizier-urteil-hoch` | Opus, hoch |
 
 Der Erste Offizier ist nie schwächer als der Ingenieur. **Opus mit hoher Denkstufe gibt es nur als
-letzte Stufe einer Eskalation.** Fehlt ein Agent-Typ in der Sitzung, startest du
-`general-purpose` mit dem `model` aus der Tabelle (die Denkstufe erbt er dann von dir) und sagst
-das im Plan.
+letzte Stufe einer Eskalation.** Fehlt ein Agent-Typ in der Sitzung (auch `erster-offizier-urteil-hoch`), startest du
+`general-purpose` mit dem `model` aus der Tabelle (die Denkstufe erbt er dann von dir) und sagst das im Plan.
 
 **Paketklasse.** Jedes Paket bekommt beim Schneiden (2a) eine, in allen Modi:
 
@@ -201,8 +201,8 @@ Im Zweifel die höhere. Der Adapter darf hochstufen (`min_package_class`, oder P
 
 **Eskalation.** Meldet der Erste Offizier eine **strukturelle** Abweichung, läuft die nächste Runde eine
 Stufe höher: *mechanisch* → *Standard* → *Urteil* → `ingenieur-urteil-hoch`; der Erste Offizier
-folgt der neuen Klasse. Ein verletzter Abnahmepunkt allein eskaliert nicht. Jede Eskalation steht
-auf der Tafel und im Abschlusskommentar — sie heißt, dass die Klasse falsch geschätzt war.
+folgt der neuen Klasse (zuletzt `erster-offizier-urteil-hoch`). Ein verletzter Abnahmepunkt allein eskaliert nicht.
+Jede Eskalation steht auf der Tafel und im Abschlusskommentar — sie heißt, dass die Klasse falsch geschätzt war.
 
 **Kundschafter** lesen nur und liefern Fundstellen; sie schreiben keinen Code, nehmen nichts ab und
 schreiben nicht in die Forge. Einsatzstellen: Behauptungen im Body prüfen (Phase 1), andere

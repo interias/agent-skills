@@ -20,12 +20,12 @@ export const IMPLEMENTER: Record<Stufe, Besetzung> = {
   'urteil-hoch': { agent: 'ingenieur-urteil-hoch', modell: 'opus', effort: 'high' },
 };
 
-/** the reviewer follows the rung; there is no reviewer above erster-offizier-urteil */
+/** the reviewer follows the rung; the reviewer is never weaker than the implementer, so urteil-hoch has its own */
 export const REVIEWER: Record<Stufe, Besetzung> = {
   mechanisch: { agent: 'erster-offizier-standard', modell: 'sonnet', effort: 'high' },
   standard: { agent: 'erster-offizier-standard', modell: 'sonnet', effort: 'high' },
   urteil: { agent: 'erster-offizier-urteil', modell: 'opus', effort: 'medium' },
-  'urteil-hoch': { agent: 'erster-offizier-urteil', modell: 'opus', effort: 'medium' },
+  'urteil-hoch': { agent: 'erster-offizier-urteil-hoch', modell: 'opus', effort: 'high' },
 };
 
 const LEITER: Stufe[] = ['mechanisch', 'standard', 'urteil', 'urteil-hoch'];
