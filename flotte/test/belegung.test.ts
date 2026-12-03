@@ -135,6 +135,10 @@ describe('prio/hoch', () => {
     const eigen = liesAdapter('---\nprio_label: dringend\n---\n');
     expect(eigen.prio_label).toBe('dringend');
     expect(liesAdapter('').prio_label).toBe('prio/hoch');
+    // #282: where the issues for the skills go: owner/name from the adapter, else agent-skills; anything else falls back
+    expect(liesAdapter('').skills_repo).toBe('interias/agent-skills');
+    expect(liesAdapter('---\nskills_repo: eigene/skills\n---\n').skills_repo).toBe('eigene/skills');
+    expect(liesAdapter('---\nskills_repo: kein repo; rm\n---\n').skills_repo).toBe('interias/agent-skills');
     const gross = [bild(1, { dateien: ['x/a.ts'] }), bild(2, { dateien: ['x/a.ts'], prio: true })];
     expect(belege(gross, eigen, { laufend: [1], gemergt: [] })).toMatchObject({ belegung: [1], neu: [], vorrang: [{ nr: 2, startet: false }] });
     expect(belege(gross, eigen, { laufend: [1], gemergt: [] }).vorrang[0].grund).toMatch(/^dringend, wartet/);

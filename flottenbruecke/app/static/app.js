@@ -160,7 +160,7 @@ function liste(box, items, html, verdrahten, tag = 'article') {
 
 function klasse(it) {
   return {
-    frage: 'karte frage', blockade: 'karte blockade', ursache: 'karte blockade', bald: 'karte bald',
+    frage: 'karte frage', blockade: 'karte blockade', ursache: 'karte blockade', bald: 'karte bald', lern: 'karte lern',
     lauf: `karte lauf${wartetAufDich(it) ? ' wartet' : ''}`, schlange: 'karte lauf schlange', bereit: 'b-ep',
   }[it.form] ?? (it.form === 'zeile' ? `${it.art}${it.neu ? ' neu' : ''}` : '');
 }
@@ -186,14 +186,16 @@ function ebene1(t) {
   const box = $('e1-liste');
   // #243: "Dein Schritt bald" stands after the cards, yellow and not counted: nothing waits on it yet
   const bald = t.bald ?? [];
-  if (!n && !bald.length) {
+  // #282: a proposal of the learning loop for the skills waits for the click the same way, also not counted
+  const lern = t.lern ?? [];
+  if (!n && !bald.length && !lern.length) {
     setze(box, '<p class="ruhe">Nichts wartet auf dich.</p>');
     return;
   }
   if (box.dataset.sig) { box.innerHTML = ''; delete box.dataset.sig; }
-  const html = (x) => (x.art === 'frage' ? frageHtml(x, t) : x.form === 'bald' ? baldHtml(x, t) : blockadeHtml(x, t));
-  const verdrahten = (el, x) => (x.art === 'frage' ? frageVerdrahten(el, x) : blockadeVerdrahten(el, x));
-  liste(box, [...t.braucht.map((x) => ({ ...x, form: x.art, flip: x.id })), ...bald.map((x) => ({ ...x, form: 'bald' }))], html, verdrahten);
+  const html = (x) => (x.art === 'frage' ? frageHtml(x, t) : x.form === 'bald' ? baldHtml(x, t) : x.form === 'lern' ? lernHtml(x, t) : blockadeHtml(x, t));
+  const verdrahten = (el, x) => (x.art === 'frage' ? frageVerdrahten(el, x) : x.form === 'lern' ? lernVerdrahten(el, x) : blockadeVerdrahten(el, x));
+  liste(box, [...t.braucht.map((x) => ({ ...x, form: x.art, flip: x.id })), ...bald.map((x) => ({ ...x, form: 'bald' })), ...lern.map((x) => ({ ...x, form: 'lern' }))], html, verdrahten);
 }
 
 function nrLink(x, nr = x.epic) {
@@ -376,6 +378,26 @@ function baldHtml(x, t) {
   const wer = `<dl class="zeilen"><dt>Wer</dt><dd><b>Du</b>${x.warum ? ` · ${esc(x.warum)}` : ''}</dd></dl>`;
   const unten = x.erledigt ? angekommenHtml(x.erledigt, x, 'Erledigt') : `<div class="knoepfe"><button type="button" class="knopf zweit" data-erledigt${t.pin ? '' : ' disabled'}>Erledigt</button><span class="status"></span></div>`;
   return `${kopfz}<p class="was">${esc(x.kurz)}</p>${wer}${unten}`;
+}
+
+// #282: a proposal of the learning loop for the skills: the issue as it will be created (cleaned by the driver); only the click creates it
+function lernHtml(x, t) {
+  const kopfz = `<div class="kopfz"><span class="pill">Issue in ${esc(x.ziel.split('/').pop())} anlegen?</span>${nrLink(x)}<span class="art">${esc(x.repo)}</span><span class="warte">Lernschleife · ${zeitHtml(x.zeit, 'vor {}')}</span></div>`;
+  const ak = x.anlegen ?? x.verwerfen;
+  const unten = ak
+    ? angekommenHtml(ak, x, x.anlegen ? 'Issue anlegen' : 'Verwerfen')
+    : `<div class="knoepfe"><button type="button" class="knopf haupt" data-lern="lern_issue"${t.pin ? '' : ' disabled'}>Issue anlegen</button><button type="button" class="knopf zweit" data-lern="erledigt"${t.pin ? '' : ' disabled'}>Verwerfen</button><span class="status"></span></div>`;
+  return `${kopfz}<p class="was" translate="no">${esc(x.titel)}</p><details><summary>Text des Issues in ${esc(x.ziel)}</summary><pre class="lern-text">${esc(x.text)}</pre></details>${unten}`;
+}
+
+function lernVerdrahten(el, x) {
+  for (const b of el.querySelectorAll('[data-lern]')) {
+    b.addEventListener('click', async () => {
+      const art = b.dataset.lern;
+      const text = art === 'erledigt' ? `lern:${x.kartenId}` : x.kartenId;
+      if (await senden('/api/handlung', { forge: x.forge, epic: x.epic, art, text }, el, el.querySelector('.status'))) await laden();
+    });
+  }
 }
 
 function blockadeHtml(x, t) {
@@ -757,6 +779,9 @@ function handlungWort(x) {
   if (x.handlung === 'prioritaet') return `Priorität ${esc(x.text)}`;
   if (x.handlung === 'merge') return `Andocken: ${esc(andockenWort(x.text))}`;
   if (x.handlung === 'triage') return 'Triage-Lauf gestartet';
+  // #282: a proposal of the learning loop for the skills: released for an issue, or dropped
+  if (x.handlung === 'lern_issue') return 'Lernvorschlag: Issue für die Skills freigegeben';
+  if (x.handlung === 'erledigt' && String(x.text).startsWith('lern:')) return 'Lernvorschlag für die Skills verworfen';
   if (x.handlung === 'einspielen') return 'Einspielen und Treiber neu starten';
   if (x.handlung === 'forge_verknuepfen') return 'Forge am Rechner verknüpfen';
   // #126: the folder by its name only

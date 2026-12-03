@@ -159,9 +159,11 @@ details.wortlaut .roh { margin-top: 4px; }
 .blockade .kopfz .nr, .blockade .kopfz .art { color: var(--rot); }
 /* #243: the card of a cause: pill, what (one line), who, the step; "Dein Schritt bald" yellow; the fleet's own repairs a line */
 .pill { display: inline-block; padding: 0 8px; border-radius: var(--rund); background: var(--rot); color: #000; font: 700 12px/20px var(--disp); letter-spacing: .06em; text-transform: uppercase; white-space: nowrap; }
-.karte.bald { border-left-color: var(--gold); }
-.bald .pill { background: var(--gold); }
-.bald .kopfz .nr { color: var(--gold); }
+.karte.bald, .karte.lern { border-left-color: var(--gold); }
+.bald .pill, .lern .pill { background: var(--gold); }
+.bald .kopfz .nr, .lern .kopfz .nr { color: var(--gold); }
+/* #282: the issue as it will be created, folded under the card of a proposal for the skills */
+.lern-text { margin: 6px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; font: 13px/1.4 var(--lesen); }
 .was { margin: 0; font: 600 16px/1.3 var(--lesen); overflow-wrap: anywhere; }
 .zeilen { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 10px; margin: 0; font: 13.5px/1.4 var(--lesen); }
 .zeilen dt { color: var(--leise); font: 600 12px/20px var(--disp); letter-spacing: .06em; text-transform: uppercase; }
