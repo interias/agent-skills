@@ -15,6 +15,9 @@ Jedes Skript hat Pester-Tests daneben und Hilfe im Kopfkommentar (`Get-Help <skr
 - **`merge.ps1`** dockt einen Pull Request nur bei `merge: nach_gate` im Adapter an, mit gültigem Andockblock
   auf aktueller Basis und Head, grünen Checks und immer mit Andock-Commit. Es ist der eine Weg zum
   Andocken: Der Flotten-Treiber ruft es auf, wer von Hand andockt, ebenso; ein Lauf nie.
+- **`status.ps1`** setzt das Statuslabel eines Tickets (`in-arbeit`, `blockiert`, `haengt`), nimmt die
+  beiden anderen ab, legt fehlende Labels mit Farbe und Beschreibung an und liest nach; für GitHub und
+  Gitea (`-Api`).
 - **`ram.ps1`** misst den freien Speicher des Windows-Hosts und gibt `ok`, `warn` oder `hold`
   aus — die RAM-Bremse vor jedem Paketstart und unter der Flotte.
 - **`wecker.ps1`** endet, sobald die Endzeile im Log eines Hintergrundbefehls steht, spätestens nach

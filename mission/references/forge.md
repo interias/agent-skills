@@ -115,8 +115,11 @@ Das Label für Missionen (`epic_label`, Standard `epic`) wird auf demselben Weg 
 Beschreibung „Mission: wartet auf ihre Missionsziele (gesetzt von /mission, gelesen von KIBO)". Es ist kein
 Statuslabel und bleibt an der Mission, bis sie geschlossen ist.
 
+Der Lauf setzt, entfernt, legt an und liest nach mit `scripts/status.ps1` (GitHub, Gitea mit `-Api`); die
+Befehle unten sind, was es aufruft, und der Weg für GitLab von Hand.
+
 - **Gitea:** Beim Setzen nimmt die API Label-**IDs**, beim Entfernen ebenfalls. Die IDs einmal je
-  Lauf aus `GET $API/labels?limit=50` lesen; fehlt ein Label, `POST $API/labels` mit
+  Lauf aus `GET $API/labels?limit=50&page=<n>` lesen, Seiten bis eine weniger als 50 Einträge hat; fehlt ein Label, `POST $API/labels` mit
   `{"name","color","description"}`.
   ```bash
   # setzen (die beiden anderen vorher entfernen, siehe unten)
