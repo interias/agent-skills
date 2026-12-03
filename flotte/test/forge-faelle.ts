@@ -13,6 +13,8 @@ export interface ForgeStand {
   kindDazu(mission: number, kind: number): Promise<void>;
   /** a branch one commit ahead of the default branch */
   zweig(name: string): Promise<void>;
+  /** #278: the files a pull request changes; only the stand-ins can name them, the real Gitea lists the one commit of the branch */
+  dateien?(pr: number, liste: string[]): void;
   lesen(nr: number): Promise<{ offen: boolean; labels: string[]; body: string; kommentare: string[] }>;
 }
 
@@ -111,6 +113,12 @@ export function forgeFaelle(neu: () => Promise<ForgeStand>) {
     expect(s.zugriff.pr(nr, ['headRefOid']).kopfSha).not.toBe('');
     // Gitea calls a WIP pull request not mergeable; that is no conflict (review of #127)
     expect(s.zugriff.pr(nr, ['mergeable']).mergebar).not.toBe('CONFLICTING');
+    // #278: the files a pull request changes
+    if (s.dateien) {
+      expect(s.zugriff.prDateien(nr)).toEqual([]);
+      s.dateien(nr, ['db/migrations/0042_add.sql', 'src/x.ts']);
+      expect(s.zugriff.prDateien(nr)).toEqual(['db/migrations/0042_add.sql', 'src/x.ts']);
+    } else expect(s.zugriff.prDateien(nr)).toEqual([expect.stringMatching(/^probe-\d+\.md$/)]);
     s.zugriff.prBodySetzen(nr, 'Gate grün. Neu.');
     expect(s.zugriff.pr(nr, ['body']).body).toBe('Gate grün. Neu.');
     expect(s.zugriff.prs({ zustand: 'all', kopf: 'epic/1-probe', felder: ['number', 'state'] }).map((p) => [p.nummer, p.zustand])).toEqual([[nr, 'OPEN']]);

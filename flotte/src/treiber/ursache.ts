@@ -43,6 +43,8 @@ export interface BaldSchritt {
   /** why: the admiral's decision it comes from */
   warum: string;
   zeit: string;
+  /** #278: what stays after a docking: a step of the PR's section or a hand_paths file (andocken), a failed nach_merge (nach_merge); none: the admiral's */
+  art?: 'andocken' | 'nach_merge';
 }
 
 export interface Fehler {

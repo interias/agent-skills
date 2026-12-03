@@ -31,6 +31,8 @@ export interface BPr {
   pruefend?: number;
   /** Gitea: the head branch was deleted after the merge; head.ref turns into refs/pull/<n>/head, head.label keeps the name */
   kopfGeloescht?: boolean;
+  /** #278: the paths the pull request changes */
+  dateien?: string[];
 }
 
 export interface Bestand {
@@ -87,7 +89,7 @@ export function ghAttrappe(b: Bestand): Aufrufer {
       closedAt: i.offen ? null : '2026-01-01T00:00:00Z',
       comments: i.kommentare.map((k) => ({ body: k.body, author: { login: k.autor }, createdAt: '2026-01-01T00:00:00Z', authorAssociation: rolleVon(b, k.autor), url: '' })),
     });
-    const ghPr = (p: BPr) => ({ number: p.nummer, title: p.titel, body: p.body, url: `https://github.com/${repo}/pull/${p.nummer}`, state: p.zustand, mergeable: 'MERGEABLE', headRefName: p.kopf, baseRefName: p.basis, headRefOid: `sha-${p.kopf}`, createdAt: '2026-01-01T00:00:00Z', mergedAt: p.zustand === 'MERGED' ? '2026-01-02T00:00:00Z' : null });
+    const ghPr = (p: BPr) => ({ files: (p.dateien ?? []).map((path) => ({ path })), number: p.nummer, title: p.titel, body: p.body, url: `https://github.com/${repo}/pull/${p.nummer}`, state: p.zustand, mergeable: 'MERGEABLE', headRefName: p.kopf, baseRefName: p.basis, headRefOid: `sha-${p.kopf}`, createdAt: '2026-01-01T00:00:00Z', mergedAt: p.zustand === 'MERGED' ? '2026-01-02T00:00:00Z' : null });
     if (a === 'issue') {
       const i = issue(c === 'list' || c === 'create' ? undefined : args[2]);
       if (c === 'view') return i ? ok(ghIssue(i)) : nein('Could not resolve to an issue');
@@ -291,6 +293,7 @@ export function giteaAttrappe(b: Bestand, token = 'token geheim'): Aufrufer {
       if (x.methode === 'PATCH') p.body = body.body;
       return antwort(200, giteaPr(p));
     }
+    if ((m = /^\/pulls\/(\d+)\/files$/.exec(pfad))) return seite(q, (b.prs.find((y) => y.nummer === Number(m![1]))?.dateien ?? []).map((filename) => ({ filename })));
     if (pfad === '/branches') return seite(q, Object.keys(b.zweige).map((name) => ({ name })));
     if ((m = /^\/compare\/(.+)\.\.\.(.+)$/.exec(pfad))) return antwort(200, { total_commits: b.zweige[decodeURIComponent(m[2])] ?? 0 });
     return antwort(404, { message: `Gitea-Attrappe kennt ${x.methode} ${pfad} nicht` });

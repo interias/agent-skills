@@ -185,6 +185,7 @@ function ebene1(t) {
   $('e1-klein').textContent = n ? `älteste wartet ${dauer(aeltest)}` : '';
   const box = $('e1-liste');
   // #243: "Dein Schritt bald" stands after the cards, yellow and not counted: nothing waits on it yet
+  // (#278: a step after a docking does wait: it is a card of the list above, counted and pushed, drawn like this one)
   const bald = t.bald ?? [];
   // #282: a proposal of the learning loop for the skills waits for the click the same way, also not counted
   const lern = t.lern ?? [];
@@ -195,7 +196,7 @@ function ebene1(t) {
   if (box.dataset.sig) { box.innerHTML = ''; delete box.dataset.sig; }
   const html = (x) => (x.art === 'frage' ? frageHtml(x, t) : x.form === 'bald' ? baldHtml(x, t) : x.form === 'lern' ? lernHtml(x, t) : blockadeHtml(x, t));
   const verdrahten = (el, x) => (x.art === 'frage' ? frageVerdrahten(el, x) : x.form === 'lern' ? lernVerdrahten(el, x) : blockadeVerdrahten(el, x));
-  liste(box, [...t.braucht.map((x) => ({ ...x, form: x.art, flip: x.id })), ...bald.map((x) => ({ ...x, form: 'bald' })), ...lern.map((x) => ({ ...x, form: 'lern' }))], html, verdrahten);
+  liste(box, [...t.braucht.map((x) => (x.art === 'schritt' ? { ...x, form: 'bald', art: x.schritt, flip: x.id } : { ...x, form: x.art, flip: x.id })), ...bald.map((x) => ({ ...x, form: 'bald' })), ...lern.map((x) => ({ ...x, form: 'lern' }))], html, verdrahten);
 }
 
 function nrLink(x, nr = x.epic) {
@@ -373,8 +374,11 @@ function ursacheHtml(x, t) {
 }
 
 // #243: a step of the person a decision of the admiral announced; yellow, "Erledigt" takes it away
+// #278: the same card for what stays after a docking (a step of the PR, a file of hand_paths, a failed nach_merge), by its art
+const BALD_ART = { andocken: ['Nach dem Andocken', 'Andocken'], nach_merge: ['nach_merge fehlgeschlagen', 'Andocken'] };
 function baldHtml(x, t) {
-  const kopfz = `<div class="kopfz"><span class="pill">Dein Schritt bald</span>${nrLink(x)}<span class="art">${esc(x.repo)}</span><span class="warte">Admiral · ${zeitHtml(x.zeit, 'vor {}')}</span></div>`;
+  const [pill, von] = BALD_ART[x.art] ?? ['Dein Schritt bald', 'Admiral'];
+  const kopfz = `<div class="kopfz"><span class="pill">${esc(pill)}</span>${nrLink(x)}<span class="art">${esc(x.repo)}</span><span class="warte">${von} · ${zeitHtml(x.zeit, 'vor {}')}</span></div>`;
   const wer = `<dl class="zeilen"><dt>Wer</dt><dd><b>Du</b>${x.warum ? ` · ${esc(x.warum)}` : ''}</dd></dl>`;
   const unten = x.erledigt ? angekommenHtml(x.erledigt, x, 'Erledigt') : `<div class="knoepfe"><button type="button" class="knopf zweit" data-erledigt${t.pin ? '' : ' disabled'}>Erledigt</button><span class="status"></span></div>`;
   return `${kopfz}<p class="was">${esc(x.kurz)}</p>${wer}${unten}`;

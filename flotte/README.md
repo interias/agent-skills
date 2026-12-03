@@ -160,7 +160,10 @@ statt eines Aufrufs. Strg+C beendet ihn; offene Nachrichten holt der nächste St
    Konflikte mit der Basis zählen getrennt von Rückgaben an den Lauf; Rot von außen (Testsperre
    belegt, Zeitgrenze der Andockprüfung abgelaufen) wiederholt er einmal selbst.
 6. **Nach dem Andocken** schließt er die Mission, wenn alle Missionsziele zu sind; sonst nimmt er
-   `ready_label` ab und sagt am Issue, was offen ist. Dann die `nach_merge`-Befehle des Adapters, dann Aufräumen (`CleanupStale`, der
+   `ready_label` ab und sagt am Issue, was offen ist. Dann die `nach_merge`-Befehle des Adapters
+   (#278: Exit ≠ 0 ist eine Karte „Braucht dich“ auf der Brücke, gezählt und gepusht,
+   ebenso jede Zeile des PR-Abschnitts „Nach dem Andocken“ und Dateien im Diff, die ein Muster von
+   `hand_paths` treffen; „Erledigt“ quittiert), dann Aufräumen (`CleanupStale`, der
    lokale Missions-Branch, wenn er ganz in der Basis liegt). Ist die Lernschleife des Projekts an
    (ab Werk aus, Schalter im Maschinenraum oder `--lernschleife an`, braucht `lern_issue`), schreibt
    nebenher die Lernschleife (`flotte lernen`, Haiku) höchstens drei belegte Vorschläge als Kommentar

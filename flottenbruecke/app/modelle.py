@@ -279,6 +279,8 @@ class BaldSchritt(BaseModel):
     kurz: str = Field(max_length=200)
     warum: str = Field('', max_length=300)
     zeit: str = Field(max_length=40)
+    # #278: what stays after a docking: a step of the PR's section or a hand_paths file (andocken), a failed nach_merge (nach_merge); none: the admiral's
+    art: Literal['andocken', 'nach_merge'] | None = None
 
 
 class LernKarte(BaseModel):

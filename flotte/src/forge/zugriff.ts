@@ -93,6 +93,8 @@ export interface ForgeZugriff {
   /** whether the label was ever put on the issue (also when it was taken off since) */
   labelJeGesetzt(nr: number, label: string): boolean;
   pr(nr: number, felder: string[]): Pr;
+  /** #278: the paths of the files a pull request changes, as the forge lists them (GitHub: the first 100) */
+  prDateien(nr: number): string[];
   /** kopf: only pull requests of this head branch; zustand merged: only merged ones */
   prs(o: { zustand: 'open' | 'merged' | 'all'; kopf?: string; limit?: number; felder: string[] }): Pr[];
   /** returns the link of the new pull request */

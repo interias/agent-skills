@@ -105,6 +105,7 @@ export function githubZugriff(a: Aufrufer, repo: string): ForgeZugriff {
     autorRolle: (nr) => gh(['api', `repos/${repo}/issues/${nr}`, '--jq', '.author_association']).trim() || 'NONE',
     labelJeGesetzt: (nr, label) => zeilen(['api', `repos/${repo}/issues/${nr}/events`, '--paginate', '--jq', `.[] | select(.event == "labeled" and .label.name == ${JSON.stringify(label)}) | .id`]).length > 0,
     pr: (nr, felder) => prAus(json(['pr', 'view', String(nr), '--repo', repo, '--json', felder.join(',')])),
+    prDateien: (nr) => ((json(['pr', 'view', String(nr), '--repo', repo, '--json', 'files'])?.files ?? []) as any[]).map((f) => String(f.path)),
     prs: (o) => ((json(['pr', 'list', '--repo', repo, ...(o.kopf ? ['--head', o.kopf] : []), '--state', o.zustand, ...(o.limit ? ['--limit', String(o.limit)] : []), '--json', o.felder.join(',')]) ?? []) as any[]).map(prAus),
     prAnlegen: (basis, kopf, titel, body) => gh(['pr', 'create', '--repo', repo, '--base', basis, '--head', kopf, '--title', titel, '--body-file', '-'], body).trim().split(/\r?\n/).pop() ?? '',
     prBodySetzen(nr, body) {

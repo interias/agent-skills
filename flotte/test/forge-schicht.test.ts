@@ -20,6 +20,7 @@ function stand(b: Bestand, zugriff: ForgeZugriff): ForgeStand {
     issue: async (x) => issueAnlegen(b, x).nummer,
     kindDazu: async (mission, kind) => void b.issues.find((i) => i.nummer === mission)!.kinder.push(kind),
     zweig: async (name) => void (b.zweige[name] = 1),
+    dateien: (pr, liste) => void (b.prs.find((p) => p.nummer === pr)!.dateien = liste),
     lesen: async (nr) => {
       const i = b.issues.find((x) => x.nummer === nr)!;
       return { offen: i.offen, labels: [...i.labels], body: i.body, kommentare: i.kommentare.map((k) => k.body) };

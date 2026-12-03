@@ -814,6 +814,9 @@ Lauf hält deswegen **nicht** an — nichts davon ist angedockt, alles ist folge
     „übernommen von <Autor> aus <Branch>, <Original-Hash>"; Link auf die Lauftafel; die Stil-Checkliste des
     Ersten Offiziers; die offenen Punkte; die angelegten Tickets (Regel 3); je Missionsziel mit offenem Blocker der Satz aus `references/forge.md`,
     „Diese Gitea-Instanz" (412).
+  - **`## Nach dem Andocken`** (#278), nur wenn nach dem Andocken ein Schritt des Menschen bleibt (eine Migration, ein Schalter, ein
+    Zugang): je Schritt eine Zeile `- [ ] <ein Satz>`. Der Treiber macht nach dem Andocken je Zeile eine Karte „Braucht dich“ auf der
+    Brücke; ohne ihn liest der Mensch den Abschnitt. Ein `nach_merge` mit Exit ≠ 0 und Adapterschlüssel `hand_paths` melden sich selbst.
   - **Andockblock**, bei `merge: nach_gate`, auch mit Checks: `merge.ps1` dockt nur mit ihm an
     (`references/adapter.md`, „Andocken"). Er steht unter genau `gate_heading` (Standard `## Gate`),
     nicht unter „Verifikation" oder „Prüfung", als Codeblock mit der Ausgabe der Andockprüfung:
@@ -834,12 +837,8 @@ Lauf hält deswegen **nicht** an — nichts davon ist angedockt, alles ist folge
     `Closes #<spec>` nur bei einer Spec ohne Missionsziele, wenn **alle** User Stories abgenommen sind. Eine
     fremde Mission aus transitiver Auflösung nie.
 - **Nicht andocken.**
-- **Verbrauch messen:** `scripts/usage.ps1 -RepoRoot <startverzeichnis der sitzung> -Contains
-  'epic/<nr>-'` (Kopfkommentar des Skripts) summiert aus den Transkripten den Verbrauch je Rolle,
-  je Paket und je Agent. Hat die Sitzung mehr getan als diesen Lauf, grenzt `-Since` mit der Zeit
-  des Eröffnungskommentars ein. Das Paket liest das Skript aus der `description` des
-  `Agent`-Aufrufs — sie nennt deshalb immer die Paketnummer (`Implementer #588 …`, im Modus `spec`
-  ohne Missionsziele `Implementer #<spec>-p<k> …`; daran erkennt auch die Brücke das Paket, #151). Exit 1 ist ein offener Punkt im Bericht, kein Glut-Punkt.
+- **Verbrauch messen:** `scripts/usage.ps1` (Aufruf und Regeln: `references/lauftafel.md`, „Verbrauch messen");
+  die `description` jedes `Agent`-Aufrufs nennt dafür immer die Paketnummer (`Implementer #588 …`).
 - **Abschlusskommentar am Zielissue** (und an der fremden Mission). Hinein: Link auf
   Pull Request und Lauftafel; je Paket Ergebnis, Andock-Commit, Runden, Paketklasse und
   Eskalationen; tatsächliche gegen geplante

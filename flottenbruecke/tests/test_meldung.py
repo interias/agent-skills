@@ -161,6 +161,28 @@ def test_nur_braucht_dich(baue, bericht, dienst):
     assert dienst.gesendet == []
 
 
+def test_ein_schritt_nach_dem_andocken_klingelt_einmal_bis_er_quittiert_ist(baue, bericht, dienst):
+    c = baue()
+    abonnieren(c)
+    bericht['fragen'] = []
+    for ep in bericht['epics']:
+        if ep['stufe'] == 'blockiert':
+            ep['stufe'] = 'laeuft'
+        if (ep.get('ursache') or {}).get('art') == 'main_rot':
+            ep['ursache'] = None
+    # "Dein Schritt bald" of the admiral rings nothing (test_nur_braucht_dich); a step after a docking is a card of Braucht dich
+    c.post('/api/bericht', json=bericht)
+    assert dienst.gesendet == []
+    bericht['bald'].append({'id': '39-1763650000000-1', 'epic': 39, 'kurz': 'Migration der Betriebsdatenbank fahren.', 'warum': 'Abschnitt im PR #45', 'zeit': '2026-11-20T14:10:00Z', 'art': 'andocken'})
+    c.post('/api/bericht', json=bericht)
+    c.post('/api/bericht', json=bericht)
+    assert [g['daten'] for g in dienst.gesendet] == [{'titel': 'Migration der Betriebsdatenbank fahren.', 'text': '→ Erledigt auf der Brücke · #39 (flotte-probe)'}]
+    # ticked off by the driver (the step is gone from the report): nothing more
+    bericht['bald'].pop()
+    c.post('/api/bericht', json=bericht)
+    assert len(dienst.gesendet) == 1
+
+
 def test_neu_blockiert_klingelt_wieder(baue, bericht, dienst):
     c = baue()
     abonnieren(c)

@@ -65,6 +65,9 @@ def _meldung(x: dict, klar: bool = False) -> tuple[str, str]:
     if x['art'] == 'frage':
         e = treiber(empfehlung(x))
         return treiber(x.get('kurz') or x['frage'] or '') or f"Frage zu #{x['epic']}", f"→ {f'Empfohlen: {e}' if e else fest('Antwort in der Brücke')} · #{x['epic']}"
+    if x['art'] == 'schritt':
+        # #278: a step after a docking: its line, and where to tick it off
+        return treiber(x['kurz']), f"→ {fest('Erledigt auf der Brücke')} · #{x['epic']}"
     haelt = ', '.join(f"#{m['nr']}" for m in x.get('missionen') or [{'nr': x['epic']}])
     u = x.get('ursache')
     if u:
@@ -81,7 +84,7 @@ def ereignisse(projekt: dict, stufen_seit: dict, jetzt, tz) -> list[dict]:
     for x in braucht:
         titel, text = _meldung(x)
         k_titel, k_text = _meldung(x, klar=True)
-        schluessel = x['id'] if x['art'] == 'frage' else f"{x['id']}#{x['seit']}" if x['art'] == 'ursache' else f"{x['id']}#{x['stufe']}#{x['seit']}"
+        schluessel = x['id'] if x['art'] in ('frage', 'schritt') else f"{x['id']}#{x['seit']}" if x['art'] == 'ursache' else f"{x['id']}#{x['stufe']}#{x['seit']}"
         aus.append({'schluessel': schluessel, 'kurz': x['repo'], 'epic': x['epic'], 'art': x['art'], 'titel': ohne_pfade(titel), 'text': ohne_pfade(text), 'klartext': {'titel': ohne_pfade(k_titel), 'text': ohne_pfade(k_text)}})
     return aus
 
