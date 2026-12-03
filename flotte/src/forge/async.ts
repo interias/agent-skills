@@ -1,6 +1,5 @@
-// The part of the forge layer (#127) that `flotte mission` needs, without blocking: its Mechanik reads and
-// writes labels, comments and the pull request while packages run, through an AsyncAufrufer with a time
-// limit. Same choice and same rules as zugriff.ts; GitHub through gh, Gitea through curl against the API.
+// The forge layer (#127) without blocking: reads and writes labels, comments and the pull request through
+// an AsyncAufrufer with a time limit. Its former caller `flotte mission` is retired (#281). Same choice and same rules as zugriff.ts; GitHub through gh, Gitea through curl against the API.
 
 import type { AsyncAufrufer, Ergebnis } from '../aufruf.ts';
 import { schluessel } from '../befehle/adapter.ts';

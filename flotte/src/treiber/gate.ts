@@ -4,7 +4,7 @@
 // take the driver's word.
 
 import type { Adapter } from '../werkzeuge/belegung.ts';
-import { gateKontexte } from '../epic/zaehlen.ts';
+import { gateKontexte } from './andockkontext.ts';
 
 export interface GateForm {
   heading: string;

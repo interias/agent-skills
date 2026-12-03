@@ -4,7 +4,6 @@
 // unknown command.
 
 import { adapter } from './befehle/adapter.ts';
-import { epic } from './befehle/epic.ts';
 import { forge } from './befehle/forge.ts';
 import { konten } from './befehle/konten.ts';
 import { projekt } from './befehle/projekt.ts';
@@ -38,7 +37,6 @@ const befehle: Record<string, (argv: string[]) => unknown> = {
   anhalten,
   zuschauen: (argv) => zuschauen(argv),
   adapter: (argv) => adapter(argv),
-  mission: (argv) => epic(argv),
   lernen: (argv) => lernen(argv),
   auftrag: (argv) => auftrag(argv),
   triage: (argv) => triage(argv),

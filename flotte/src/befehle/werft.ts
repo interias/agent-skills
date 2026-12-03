@@ -12,7 +12,7 @@ import { createReadStream, existsSync, mkdirSync, readFileSync, statSync, writeF
 import { homedir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
 import { aufrufenAsync, type AsyncAufrufer } from '../aufruf.ts';
-import { karte } from '../epic/mechanik.ts';
+import { karte } from '../werkzeuge/adapterkarte.ts';
 import { Bruecke, rechnerName } from '../treiber/bruecke.ts';
 import { forgeAus } from '../treiber/treiber.ts';
 import { entsperren, ersetze, flotteDir, lebt, sperren } from '../werkzeuge/zustand.ts';

@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from 'vitest';
 import { cacheAnteil, gateForm, kontexteAus } from '../src/treiber/gate.ts';
-import { dauerSekunden, gateKontext, zaehle } from '../src/epic/zaehlen.ts';
+import { dauerSekunden, gateKontext } from '../src/treiber/andockkontext.ts';
 import { liesAdapter } from '../src/werkzeuge/belegung.ts';
 
 const BLOCK = [
@@ -77,8 +77,6 @@ describe('Andockmessung: die Kontexte des Andockblocks', () => {
       ['beta', 'rot', 62],
       ['gamma', 'übersprungen', null],
     ]);
-    // zaehle reads the same contexts: two that ran, the red one named
-    expect(zaehle(block, 'pwsh -NoProfile -File ./gate.ps1', '/wt/a')).toEqual({ dateien: null, tests: 2, rot: [{ datei: 'beta', test: 'aus dem Cache: nein' }] });
   });
 
   it('caps what it keeps: at most 40 contexts, the cache pattern sees the first 500 characters of a line (review M3, K1)', () => {
@@ -98,11 +96,6 @@ describe('Andockmessung: die Kontexte des Andockblocks', () => {
     const f = form("gate_cached: '(aus dem'\n");
     expect(f.cached).toBeNull();
     expect(kontexteAus(BLOCK, f).map((x) => x.cache)).toEqual([null, null, null, null]);
-  });
-
-  it('zaehle counts the same contexts as a suite: the block of this repository too', () => {
-    const block = ['== Gate: Basis origin/main @ a7d3a91 (HEAD d9084a7c)', '  flotte   grün    1.558 s', '  pester   ROT       42 s', 'Gate ROT.'].join('\n');
-    expect(zaehle(block, 'pwsh -NoProfile -File ./gate.ps1', '/wt/a')).toEqual({ dateien: null, tests: 2, rot: [{ datei: 'pester', test: 'rot' }] });
   });
 });
 
