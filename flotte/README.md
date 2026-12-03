@@ -180,7 +180,7 @@ statt eines Aufrufs. Strg+C beendet ihn; offene Nachrichten holt der nächste St
    Ursache nachprüfen. Eine Admiral-Entscheidung, die dich später braucht (`mensch_spaeter`), wird „Dein Schritt bald“; die Stufe des Admiral-Kontos (gelb, rot) kommt
    nur bei einem Wechsel ins Logbuch.
 
-**Forge** (#127): Alles, was der Treiber, `flotte mission`, Triage, Lernen und Messen an der Forge
+**Forge** (#127): Alles, was der Treiber, Triage, Lernen und Messen an der Forge
 tun, geht durch eine Forge-Schicht (`src/forge/`) mit einer Umsetzung für GitHub (über `gh`) und einer
 für Gitea (über `curl` gegen die API). Gewählt wird nach dem Adapterschlüssel `forge`; Gitea nimmt
 Repository und Adresse aus `api` und die Anmeldung wie `flotte auftrag` (`token_env`/`token_file`

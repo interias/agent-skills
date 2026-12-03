@@ -14,7 +14,7 @@ import { forgeAus } from '../treiber/treiber.ts';
 import { SKRIPTE } from '../werkzeuge/ressourcen.ts';
 import { entsperren, ersetze, flotteDir, lebt, sperren } from '../werkzeuge/zustand.ts';
 import { schluessel } from './adapter.ts';
-import { gateKontexte } from '../epic/zaehlen.ts';
+import { gateKontexte } from '../treiber/andockkontext.ts';
 
 /** the halt of the merge queue, next to zustand.json; the driver only reads it */
 export const HALT_DATEI = 'schlange-halt.json';

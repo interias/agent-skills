@@ -123,6 +123,12 @@ describe('flotte projekt hinzufuegen --klonen', () => {
     expect(existsSync(skript(w, 'klein'))).toBe(true);
     expect(r.klon.geklont).toBe(true);
     expect(r.klon.zugang).toEqual({ push: true, issues: true, labelsAngelegt: ['ready-for-human', 'needs-info', 'wontfix', 'epic', 'status/in-arbeit', 'status/blockiert', 'status/haengt'], labelsFehlen: [] });
+    // colours of the status labels as in mission/references/forge.md, "Statuslabels"
+    expect(w.gh.filter((a) => a[0] === 'label' && a[1] === 'create' && a[2].startsWith('status/')).map((a) => [a[2], a[a.indexOf('--color') + 1]])).toEqual([
+      ['status/in-arbeit', '00f0ff'],
+      ['status/blockiert', 'ff3b5c'],
+      ['status/haengt', 'fcee0a'],
+    ]);
     expect(r.klon.einrichten).toEqual(['package.json (Abhängigkeiten nicht installiert)', '.env.example (.env fehlt: die Geheimnisse trägst du selbst ein)']);
     // nothing of the setup was run
     expect(existsSync(join(ziel, 'node_modules'))).toBe(false);

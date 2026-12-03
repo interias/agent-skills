@@ -29,7 +29,7 @@ import { schluessel } from './adapter.ts';
 import { giteaRepoAus, giteaZugang, githubRepoAus, regelnAus } from './auftrag.ts';
 
 const LABELS = [TRIAGE_LABEL, INFO_LABEL];
-/** A mission with a run on it (epic/mechanik.ts): its children are read already, it takes no new ones. */
+/** A mission with a run on it: its children are read already, it takes no new ones. */
 const IM_EINSATZ = 'status/in-arbeit';
 
 export interface TriageZiel {

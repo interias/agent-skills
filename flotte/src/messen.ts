@@ -3,7 +3,7 @@
 // The same functions measure old deployments (Leitstand, Admiral, windows) and new ones (driver).
 
 import type { Eintrag } from './transkript.ts';
-import { KONTOLIMIT } from './epic/regeln.ts';
+import { KONTOLIMIT } from './werkzeuge/kontolimit.ts';
 
 const MIN = 60_000;
 const EMPFEHLUNG = /\((Recommended|Empfehlung)\)/i;

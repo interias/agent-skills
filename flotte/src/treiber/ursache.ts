@@ -6,7 +6,7 @@
 // `ursache`); push and issue comment speak the same lines.
 
 import { ohnePfade } from '../befehle/nachtlauf.ts';
-import { gateKontexte } from '../epic/zaehlen.ts';
+import { gateKontexte } from './andockkontext.ts';
 
 export const KURZ_MAX = 90;
 
