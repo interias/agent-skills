@@ -147,6 +147,7 @@ plan_artifact: publish
 | `known_red` | Tests, die auf der Basis bekannt rot sind, mit Namen | keine |
 | `lint_commands` | Lint-Befehl je Modul; gezählt werden Fehler und Warnungen aus der Ausgabe, nicht der Exit-Code | keine — dann entfällt der Lint-Vergleich, und der Plan sagt das |
 | `writers` | Pfade der Schreiber ohne Oberfläche (Migration, Import, Jobs), die der Erste Offizier bei jeder neuen Schreibsperre prüft | keine |
+| `risk_paths` | Risikopfade (Anmeldung, Migrationen, Eingabeverarbeitung, öffentliche API) als Git-Pfadangaben (pathspec), etwa `[src/auth/, migrations/, api/]`; im Git-Befehl steht jede in einfachen Anführungszeichen, sonst setzt eine Shell `*` vorher gegen ihr eigenes Verzeichnis ein. Berührt ein Paket einen davon, prüft in Runde 1 neben dem Ersten Offizier die Sicherheitslinse (`SKILL.md`, 4b). Ob es einen berührt, sagt der Git-Befehl aus 4b, kein Modell entscheidet darüber, auch nicht über eine Ausnahme | keine — dann läuft keine Sicherheitslinse |
 | `test_isolation_env` | Variable, die jedem Worktree ein eigenes Testbett gibt; `Up` setzt sie auf die Paketnummer. Auf einem geteilten Dienst (`shared_services`) heißt das **eine Datenbank oder ein Schema je Paket**, das das Projekt aus der Variable ableitet (etwa `app_test_<nr>`) | keine |
 | `isolation` | `none-needed` mit **Begründung**, wenn parallele Läufe sich nachweislich nichts teilen | nicht gesetzt |
 | `window` | Zahl der gleichzeitigen Plätze, höchstens 3 | **1**, außer `test_isolation_env` oder `isolation: none-needed` ist gesetzt, dann 3 |

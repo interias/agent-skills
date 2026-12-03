@@ -40,6 +40,12 @@ schreibt nicht in die Forge. Ein „nichts gefunden“ wird ungeprüft übernomm
 nachgeprüft, wenn ein Tor-Punkt, ein Befund oder eine Löschung daraus folgt.
 _Avoid_: Recherche-Agent, Scout, Helfer
 
+**Sicherheitslinse**:
+Ein Subagent, der in Runde 1 neben dem Ersten Offizier nur die Sicherheit eines Pakets prüft, wenn es
+einen Risikopfad aus dem Adapter (`risk_paths`) berührt; frischer Kontext, nur Diff und neue Dateien.
+Ein Versuch (#276), getrennt gemessen.
+_Avoid_: Security-Reviewer, Zweitprüfer, zweiter Erster Offizier
+
 **Eskalation**:
 Die Wiederholung einer Ingenieur-Runde eine Paketklasse höher, nachdem der Erste Offizier einen
 strukturellen Befund gemeldet hat. Sie gilt als Hinweis, dass die Klasse falsch geschätzt war.

@@ -299,7 +299,7 @@ export function treiberKennzahlen(z: TreiberZustand, fenster: Fenster, schwelleM
 // as Arbeit; the loader in befehle/messen.ts decides the role (subagent agentType or the role a
 // session is listed with).
 
-export type Rolle = 'orchestrator' | 'implementer' | 'reviewer' | 'kundschafter' | 'admiral' | 'schnitt' | 'konflikt' | 'andere';
+export type Rolle = 'orchestrator' | 'implementer' | 'reviewer' | 'sicherheitslinse' | 'kundschafter' | 'admiral' | 'schnitt' | 'konflikt' | 'andere';
 
 /** Orchestration in the sense of the acceptance table of epic #69: cut, gate, conflict, questions. */
 export const ORCHESTRIERUNG: Rolle[] = ['orchestrator', 'admiral', 'schnitt', 'konflikt'];
@@ -309,6 +309,7 @@ export function rolleAus(agentType: string | null | undefined): Rolle {
   const t = String(agentType ?? '');
   if (/implementer|ingenieur/.test(t)) return 'implementer';
   if (/reviewer|erster-offizier/.test(t)) return 'reviewer';
+  if (/sicherheitslinse/.test(t)) return 'sicherheitslinse';
   if (/kundschafter/.test(t)) return 'kundschafter';
   if (/admiral/.test(t)) return 'admiral';
   if (t === 'epic-lauf' || t === 'host' || t === 'orchestrator') return 'orchestrator';

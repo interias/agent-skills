@@ -771,7 +771,10 @@ der Läufe samt ihrer Subagenten und gibt je Einsatz unter anderem aus:
   folgte; je Paketklasse die Summen und die **entwischten Fehler**, die Volllauf, Abnahme, Nacharbeit
   oder Nachtlauf später fanden (`flotte entwischt`, Datei `entwischt.jsonl` neben `zustand.json`).
   Was der Erste Offizier selbst korrigiert, sieht die Messung nicht. Sie soll zeigen, ob ein zweiter
-  Prüfer etwas brächte (#275).
+  Prüfer etwas brächte (#275). Die **Sicherheitslinse** (`agents/sicherheitslinse.md`) steht getrennt:
+  je Paket unter `linse`, summiert im Block `linse` (Läufe, Befunde, Muss mit Ingenieur-Lauf danach,
+  entwischte Fehler ihrer Pakete); sie zählt nicht als Runde. Nach 15–20 Paketen mit Linse steht aus
+  diesem Block die Bilanz, behalten oder streichen, als Kommentar an #276.
 - **`verlauf`** (unter dem Treiber): Durchlaufzeit je Mission ohne Warten auf dich und die
   Fehlerquote (Rückgabe an den Lauf, blockiert, abgebrochen).
 

@@ -70,6 +70,9 @@ function lauf() {
   agent('r3', 'erster-offizier-standard', 'Erster Offizier #43-p2', 11, 20, '**Muss**\n1. x\n\nUrteil: erst 1 beheben');
   agent('i4', 'ingenieur-mechanisch', 'Ingenieur #43-p3', 2, 10, 'fertig');
   agent('r4', 'erster-offizier-standard', 'Erster Offizier #43-p3', 11, 20, 'kein Bericht in Form');
+  // Sicherheitslinse (#276): round 1 beside the Erster Offizier on a risk path, no round of its own
+  agent('s1', 'sicherheitslinse', 'Sicherheitslinse #43-p1', 11, 18, '**Muss**\n1. `src/auth.ts:4` — Test `leer.test.ts` rot.\n\n**Sollte**\n2. ohne Beleg\n\nUrteil: erst 1 beheben');
+  agent('s2', 'sicherheitslinse', 'Sicherheitslinse #43-p2', 11, 18, 'nichts in Form');
   return ladeSitzung(sitzung, fenster, [43]);
 }
 
@@ -128,6 +131,17 @@ describe('reviewKennzahlen', () => {
     expect(k.je_klasse.mechanisch).toMatchObject({ pakete: 1, runden: 0, ungelesen: 1, entwischt: { nacharbeit: 1, summe: 1 } });
     expect(k.je_klasse.unbekannt.entwischt).toMatchObject({ nachtlauf: 1, summe: 1 });
     expect(k.entwischt_ohne_paket).toEqual([{ paket: null, stufe: 'nachtlauf', fund: 'Lage rot' }]);
+  });
+
+  it('shows the Sicherheitslinse apart: not a round of the Erster Offizier, its findings and the escaped errors of its packages (#276)', () => {
+    const k = reviewKennzahlen(lauf(), eintraege, fenster);
+    const p1 = k.je_paket.find((p) => p.paket === '43-p1')!;
+    expect(p1.runden).toHaveLength(2);
+    expect(p1.linse).toEqual([{ muss: 1, sollte: 1, kann: 0, aenderung: true }]);
+    expect(k.je_paket.find((p) => p.paket === '43-p2')!.linse).toEqual([{ ungelesen: true }]);
+    expect(k.je_paket.find((p) => p.paket === '43-p3')!.linse).toEqual([]);
+    expect(k.je_klasse.urteil).toMatchObject({ runden: 2, muss: 2, sollte: 1 });
+    expect(k.linse).toEqual({ pakete: 2, laeufe: 2, ungelesen: 1, muss: 1, sollte: 1, kann: 0, muss_mit_ingenieur_lauf: 1, entwischt: 3 });
   });
 
   it('leaves the token block as it was', () => {
