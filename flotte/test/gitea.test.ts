@@ -249,7 +249,7 @@ describe('auftrag: shared cases, Gitea layer against a throwaway Gitea', () => {
 
       const ende = missionAbschliessen(z, mission, pr, adapter.ready_label);
       schritt(`Mission: ${ende?.text}`);
-      expect(ende).toEqual({ text: `Mission geschlossen nach dem Andocken von PR #${pr}`, endgueltig: true });
+      expect(ende).toEqual({ text: `Mission geschlossen nach dem Andocken von PR #${pr}`, endgueltig: true, rest: [] });
       const zustaende = [mission, ...ziele].map((n) => `#${n} ${z.issue(n, ['state']).zustand}`);
       schritt(`Issues: ${zustaende.join(', ')}`);
       expect(zustaende.every((x) => x.endsWith('CLOSED'))).toBe(true);
