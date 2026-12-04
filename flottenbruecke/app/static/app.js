@@ -5,6 +5,9 @@
 'use strict';
 
 const TAKT_MS = 10000;
+// #290: the stand of the scripts this page loaded (?v= of its URL); a page left open over a rebuild of the bridge
+// would draw kinds of cards it does not know as a blockade "ohne Grund", so it loads itself new
+const SEITE_STAND = document.currentScript ? new URL(document.currentScript.src).searchParams.get('v') : null;
 const PIN_KEY = 'flottenbruecke-pin';
 const STILL = matchMedia('(prefers-reduced-motion: reduce)');
 const BREIT = matchMedia('(min-width: 701px)');
@@ -1162,6 +1165,11 @@ async function laden() {
     const r = await fetch('/api/tafel', { cache: 'no-store' });
     if (!r.ok) throw new Error(String(r.status));
     const t = await r.json();
+    // #290: a newer bridge reloads the page, but never under a hand that is typing or choosing
+    if (SEITE_STAND && t.bruecke?.stand && t.bruecke.stand !== SEITE_STAND && !inArbeit(document.body) && ![...entwurf.values()].some((e) => e.wahl?.length || e.text || e.aendern)) {
+      location.reload();
+      return;
+    }
     // #48: over the remote entry only viewing: every area draws itself as without a PIN
     if (t.nurAnsicht) t.pin = false;
     versatz = Date.parse(t.jetzt) - Date.now();

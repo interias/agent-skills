@@ -33,7 +33,7 @@ def test_bericht_und_tafel_nennen_den_stand_von_treiber_und_bruecke(tmp_path, uh
     c = TestClient(erzeuge(Einstellung(db=str(tmp_path / 'b.db'), pin='4711', uhr=uhr, commit='0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c', datum='2026-11-21T09:00:00+01:00')))
     assert c.post('/api/bericht', json=bericht).status_code == 200
     t = tafel(c)
-    assert t['bruecke'] == {'commit': '0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c', 'datum': '2026-11-21T09:00:00+01:00'}
+    assert {k: t['bruecke'][k] for k in ('commit', 'datum')} == {'commit': '0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c', 'datum': '2026-11-21T09:00:00+01:00'}
     v = t['projekte'][0]['version']
     assert v['commit'] == bericht['version']['commit']
     assert v['neu']['titel'] == bericht['version']['neu']['titel']
@@ -44,8 +44,15 @@ def test_ohne_stand_sagt_die_bruecke_nichts_erfundenes(client, bericht):
     del bericht['version']
     client.post('/api/bericht', json=bericht)
     t = tafel(client)
-    assert t['bruecke'] == {'commit': None, 'datum': None}
+    assert (t['bruecke']['commit'], t['bruecke']['datum']) == (None, None)
     assert t['projekte'][0]['version'] is None
+
+
+def test_tafel_nennt_den_stand_der_skripte_den_die_seite_laedt(client):
+    # #290: a page left open over a rebuild compares it with the ?v= of its own script and loads itself new
+    stand = client.get('/api/tafel').json()['bruecke']['stand']
+    assert stand and f'/static/app.js?v={stand}"' in client.get('/').text
+    assert 'location.reload()' in (STATIC / 'app.js').read_text(encoding='utf-8')
 
 
 def test_einspielen_nur_mit_geraet_mit_recht_der_treiber_holt_es_ab_mit_dem_stand_der_bruecke(tmp_path, uhr, bericht):
