@@ -579,6 +579,22 @@ describe('Drehbücher (#14)', () => {
         expect(starts[1].args).not.toContain('--resume');
       }, T);
 
+      it('#287: parked for a decision, the mission issue closed by hand: done, off the card, no new start, not given up', async () => {
+        const zu: number[] = [];
+        const t = aufbau({ zu });
+        const push = t.p.kommentare.push.bind(t.p.kommentare);
+        t.p.kommentare.push = (...k) => {
+          if (k.some((x) => x.nr === 3 && /geparkt, wartet auf den Menschen/.test(x.text))) zu.push(3);
+          return push(...k);
+        };
+        const buch = drehbuch([lauf(3, [{ text: 'x\n\nFLOTTE-ENDE 3\nMensch: entscheiden #3 — nichts mehr zu bauen\n\n### Was das Epic offen lässt\nnichts' }])]);
+        const z = await fahre(t.einstellung(buch, [3], { dauerhaft: true, sammelnMs: 200, maxDauerMs: 4_000 }), t.welt);
+        expect(z.epics['3']).toMatchObject({ stufe: 'fertig', abgeschlossen: true, aufgegebenAm: null });
+        expect(z.ereignisse.some((e) => e.epic === 3 && /Issue von Hand geschlossen/.test(e.text))).toBe(true);
+        expect(fuer(buch.gesehen(), 3)).toHaveLength(1);
+        expect(t.p.kommentare.some((k) => k.nr === 3 && /aufgegeben/.test(k.text))).toBe(false);
+      }, T);
+
       it('a requeue on an open ticket and another step of the person stay apart: entscheiden still parks with a card', async () => {
         const bodies: Record<number, string> = {};
         let gelesen = 0;

@@ -2224,6 +2224,7 @@ Dein Schritt bald: ${a.mensch_spaeter}` : text);
   geparktePruefen(): void {
     if (this.w.jetzt() - this.geparktGeprueft < this.e.sammelnMs) return;
     this.geparktGeprueft = this.w.jetzt();
+    this.geschlosseneAbraeumen();
     const geparkt = this.imEinsatz().filter((ep) => ep.stufe === 'blockiert' && ep.haltUrsache === 'Mensch' && ep.mensch && !ep.aufgegebenAm && !this.laufend.has(ep.nr));
     if (!geparkt.length && !this.bilder.some((b) => b.vorbedingungen?.length && this.epic(b.nr)?.stufe === 'wartend')) return;
     this.kantenFrisch = false;
@@ -2249,6 +2250,28 @@ Dein Schritt bald: ${a.mensch_spaeter}` : text);
       }
       this.zurueckgesetzt(ep, '');
       this.wartenAuf(ep, vor, anlass, bedingt);
+    }
+  }
+
+  /**
+   * #287: a mission that does not run (waiting, parked, halted, not given up) whose issue a person closed is done: off
+   * the card and out of the queue, no new start, no comment. Before, it stayed parked until "Aufgeben", which wrote
+   * "aufgegeben" on an issue that was finished.
+   */
+  geschlosseneAbraeumen(): void {
+    for (const ep of this.imEinsatz()) {
+      if (!['wartend', 'blockiert', 'abgebrochen'].includes(ep.stufe) || ep.aufgegebenAm || ep.pr || this.laufend.has(ep.nr)) continue;
+      try {
+        if (this.forge.issue(ep.nr, ['state']).zustand !== 'CLOSED') continue;
+      } catch {
+        continue;
+      }
+      stufeWechseln(ep, 'fertig');
+      Object.assign(ep, { abgeschlossen: true, auftrag: null, notiz: 'Issue von Hand geschlossen' });
+      this.loslassen(ep.nr);
+      this.z.schlange = this.z.schlange.filter((n) => n !== ep.nr);
+      this.baldWeg(ep.nr);
+      this.ereignis(ep.nr, 'Issue von Hand geschlossen: Mission erledigt, kein neuer Lauf');
     }
   }
 
