@@ -107,3 +107,7 @@ für Agenten in [`AGENTS.md`](AGENTS.md). Die Leiter „kleinste vollständige �
 die Befundform des Ersten Offiziers stammen aus [Ponytail](https://github.com/DietrichGebert/ponytail)
 von Dietrich Gebert (MIT); alle Quellen in [`QUELLEN.md`](QUELLEN.md). Das Plugin `agentenflotte` wird
 unter [interias/agentenflotte](https://github.com/interias/agentenflotte) gepflegt.
+
+## Lizenz
+
+MIT, siehe [LICENSE](LICENSE).
