@@ -40,6 +40,9 @@ describe('the table of stufe changes', () => {
     ['frage', 'blockiert'],
     ['nacharbeit', 'abgebrochen'],
     ['blockiert', 'abgebrochen'],
+    // Von Hand geschlossen (#287)
+    ['blockiert', 'fertig'],
+    ['abgebrochen', 'fertig'],
   ] as [EpicStufe, EpicStufe][])('allows %s → %s', (von, nach) => {
     expect(() => wechselPruefen(von, nach, 7)).not.toThrow();
   });

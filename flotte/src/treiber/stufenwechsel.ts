@@ -8,6 +8,7 @@
 // - Rest offen: missionAbschliessen, restNeuEinreihen, a mission with Reste taken in by the person
 // - Neu einreihen: the cascade taken back (belege), einreihen and aufgeben over the bridge, wartenAuf
 // - Blockade: halt, parken, the cascade of a dead predecessor (belege)
+// - Von Hand geschlossen (#287): a parked or halted mission whose issue a person closed is done (geschlosseneAbraeumen)
 // Still set directly in treiber.ts, not in the table yet:
 // - the start wartend → laeuft (belege)
 // - a question: → frage (fragen, admiral, prFrage), the answer frage → laeuft, pr → laeuft (antwort, paketeWeiter)
@@ -21,6 +22,8 @@
 import type { EpicStufe } from '../werkzeuge/zustand.ts';
 
 const GESTOPPT: EpicStufe[] = ['blockiert', 'abgebrochen'];
+/** #287: the issue closed by hand while the mission does not run */
+const ZU: EpicStufe = 'fertig';
 
 /** von → the stufen it may change to; keeping the stufe is no change and always allowed */
 export const UEBERGAENGE: Readonly<Record<EpicStufe, readonly EpicStufe[]>> = {
@@ -38,9 +41,9 @@ export const UEBERGAENGE: Readonly<Record<EpicStufe, readonly EpicStufe[]>> = {
   fertig: ['rest_offen'],
   // the last Rest closed; a Rest released again or the person takes the mission in: a new run
   rest_offen: ['fertig', 'wartend'],
-  // requeued (cascade taken back, einreihen, wartenAuf), with its session on (einreihen), aufgeben, halt
-  blockiert: ['wartend', 'laeuft', 'abgebrochen'],
-  abgebrochen: ['wartend', 'laeuft', 'blockiert'],
+  // requeued (cascade taken back, einreihen, wartenAuf), with its session on (einreihen), aufgeben, halt; closed by hand
+  blockiert: ['wartend', 'laeuft', 'abgebrochen', ZU],
+  abgebrochen: ['wartend', 'laeuft', 'blockiert', ZU],
 };
 
 /** throws when the table does not allow von → nach */
