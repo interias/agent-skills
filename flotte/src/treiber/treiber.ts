@@ -2256,10 +2256,11 @@ Dein Schritt bald: ${a.mensch_spaeter}` : text);
   /**
    * #287: a mission parked or halted (not running, not given up) whose issue a person closed is done: off
    * the card and out of the queue, no new start, no comment. Before, it stayed parked until "Aufgeben", which wrote
-   * "aufgegeben" on an issue that was finished.
+   * "aufgegeben" on an issue that was finished. Every mission of the state, not only the deployment: a closed mission
+   * is not collected after a restart, but the bridge still shows it.
    */
   geschlosseneAbraeumen(): void {
-    for (const ep of this.imEinsatz()) {
+    for (const ep of Object.values(this.z.epics)) {
       if (!['blockiert', 'abgebrochen'].includes(ep.stufe) || ep.aufgegebenAm || ep.pr || this.laufend.has(ep.nr)) continue;
       try {
         if (this.forge.issue(ep.nr, ['state']).zustand !== 'CLOSED') continue;

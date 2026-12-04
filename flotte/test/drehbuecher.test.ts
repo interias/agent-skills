@@ -595,6 +595,19 @@ describe('Drehbücher (#14)', () => {
         expect(t.p.kommentare.some((k) => k.nr === 3 && /aufgegeben/.test(k.text))).toBe(false);
       }, T);
 
+      it('#287: the closed mission is no longer in the deployment after a restart: still taken off', async () => {
+        const zu: number[] = [];
+        const t = aufbau({ zu });
+        const geparkt = drehbuch([lauf(3, [{ text: 'x\n\nFLOTTE-ENDE 3\nMensch: entscheiden #3 — nichts mehr zu bauen\n\n### Was das Epic offen lässt\nnichts' }])]);
+        const z1 = await fahre(t.einstellung(geparkt, [3], { maxDauerMs: 20_000 }), t.welt);
+        expect(z1.epics['3']).toMatchObject({ stufe: 'blockiert', haltUrsache: 'Mensch' });
+        zu.push(3);
+        const buch = drehbuch([lauf(4, [{ text: ende(4, 14) }])]);
+        const z = await fahre(t.einstellung(buch, [4], { dauerhaft: true, sammelnMs: 200, maxDauerMs: 4_000 }), t.welt);
+        expect(z.epics['3']).toMatchObject({ stufe: 'fertig', abgeschlossen: true });
+        expect(fuer(buch.gesehen(), 3)).toHaveLength(0);
+      }, T);
+
       it('a requeue on an open ticket and another step of the person stay apart: entscheiden still parks with a card', async () => {
         const bodies: Record<number, string> = {};
         let gelesen = 0;
