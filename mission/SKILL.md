@@ -802,9 +802,9 @@ Lauf hält deswegen **nicht** an — nichts davon ist angedockt, alles ist folge
     „übernommen von <Autor> aus <Branch>, <Original-Hash>"; Link auf die Lauftafel; die Stil-Checkliste des
     Ersten Offiziers; die offenen Punkte; die angelegten Tickets (Regel 3); je Missionsziel mit offenem Blocker der Satz aus `references/forge.md`,
     „Diese Gitea-Instanz" (412).
-  - **`## Nach dem Andocken`** (#278), nur wenn nach dem Andocken ein Schritt des Menschen bleibt (eine Migration, ein Schalter, ein
-    Zugang): je Schritt eine Zeile `- [ ] <ein Satz>`. Der Treiber macht nach dem Andocken je Zeile eine Karte „Braucht dich“ auf der
-    Brücke; ohne ihn liest der Mensch den Abschnitt. Ein `nach_merge` mit Exit ≠ 0 und Adapterschlüssel `hand_paths` melden sich selbst.
+  - **`## Nach dem Andocken`** (#278), nur für Handgriffe, die dem Menschen nach dem Andocken bleiben (Migration, Schalter, Zugang),
+    je Schritt `- [ ] <ein Satz>`; ein Hinweis ohne Handgriff gehört zu den offenen Punkten (#290). Der Treiber macht je Zeile eine
+    Karte „Braucht dich“ auf der Brücke, ohne ihn liest der Mensch den Abschnitt. `nach_merge` mit Exit ≠ 0 und `hand_paths` melden sich selbst.
   - **Andockblock**, bei `merge: nach_gate`, auch mit Checks: `merge.ps1` dockt nur mit ihm an
     (`references/adapter.md`, „Andocken"). Er steht unter genau `gate_heading` (Standard `## Gate`),
     nicht unter „Verifikation" oder „Prüfung", als Codeblock mit der Ausgabe der Andockprüfung:

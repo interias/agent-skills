@@ -318,10 +318,11 @@ def erzeuge(e: Einstellung | None = None) -> FastAPI:
     @app.get('/api/tafel')
     def board(request: Request) -> dict:
         # push: the public VAPID key when Web-Push is on (#37), else None
-        # bruecke (#154): the stand of this bridge's image, None when it was built without the build arguments
+        # bruecke (#154): the stand of this bridge's image, None when it was built without the build arguments;
+        # stand (#290): the hash of the page's scripts, an open page with another one loads itself new
         # nurAnsicht (#48) stays in the board for older pages; since ADR-0007 the remote entry acts like the LAN
         projekte = speicher.projekte()
-        t = {**tafel(projekte, speicher.stufen_seit(), speicher.antworten(), jetzt(), tz, bool(e.pin), speicher.handlungen(), speicher.prototypen(), speicher.werft(), speicher.werft_handlungen()), 'push': push.oeffentlich if push else None, 'bruecke': {'commit': e.commit or None, 'datum': e.datum or None}, 'nurAnsicht': False}
+        t = {**tafel(projekte, speicher.stufen_seit(), speicher.antworten(), jetzt(), tz, bool(e.pin), speicher.handlungen(), speicher.prototypen(), speicher.werft(), speicher.werft_handlungen()), 'push': push.oeffentlich if push else None, 'bruecke': {'commit': e.commit or None, 'datum': e.datum or None, 'stand': seiten_stand}, 'nurAnsicht': False}
         # over the remote entry the Bereitschaftsraum offers no writing either (#48)
         t['bereitschaftsraum'] = bereitschaftsraum(speicher.chats(), speicher.chat_nachrichten(), speicher.chat_rechner(), [p['forge'] for p in projekte], bool(e.pin))
         # #46: the paired devices and their rights, this device (None: not paired), whether this is the machine itself,
@@ -801,9 +802,9 @@ def erzeuge(e: Einstellung | None = None) -> FastAPI:
     # mixing old script with new markup
     seite_html = (STATIC / 'index.html').read_text(encoding='utf-8')
     dateien = re.findall(r'/static/([\w/.-]+\.(?:css|js))"', seite_html)
-    stand = hashlib.sha256(b''.join((STATIC / n).read_bytes() for n in dateien)).hexdigest()[:12]
+    seiten_stand = hashlib.sha256(b''.join((STATIC / n).read_bytes() for n in dateien)).hexdigest()[:12]
     for n in dateien:
-        seite_html = seite_html.replace(f'/static/{n}"', f'/static/{n}?v={stand}"')
+        seite_html = seite_html.replace(f'/static/{n}"', f'/static/{n}?v={seiten_stand}"')
 
     @app.get('/')
     def seite() -> HTMLResponse:
