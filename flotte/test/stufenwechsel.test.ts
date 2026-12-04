@@ -41,7 +41,6 @@ describe('the table of stufe changes', () => {
     ['nacharbeit', 'abgebrochen'],
     ['blockiert', 'abgebrochen'],
     // Von Hand geschlossen (#287)
-    ['wartend', 'fertig'],
     ['blockiert', 'fertig'],
     ['abgebrochen', 'fertig'],
   ] as [EpicStufe, EpicStufe][])('allows %s → %s', (von, nach) => {

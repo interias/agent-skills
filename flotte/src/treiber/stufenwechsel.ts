@@ -8,7 +8,7 @@
 // - Rest offen: missionAbschliessen, restNeuEinreihen, a mission with Reste taken in by the person
 // - Neu einreihen: the cascade taken back (belege), einreihen and aufgeben over the bridge, wartenAuf
 // - Blockade: halt, parken, the cascade of a dead predecessor (belege)
-// - Von Hand geschlossen (#287): a mission not running whose issue a person closed is done (geschlosseneAbraeumen)
+// - Von Hand geschlossen (#287): a parked or halted mission whose issue a person closed is done (geschlosseneAbraeumen)
 // Still set directly in treiber.ts, not in the table yet:
 // - the start wartend → laeuft (belege)
 // - a question: → frage (fragen, admiral, prFrage), the answer frage → laeuft, pr → laeuft (antwort, paketeWeiter)
@@ -27,8 +27,8 @@ const ZU: EpicStufe = 'fertig';
 
 /** von → the stufen it may change to; keeping the stufe is no change and always allowed */
 export const UEBERGAENGE: Readonly<Record<EpicStufe, readonly EpicStufe[]>> = {
-  // cascade of a dead predecessor, halt; closed by hand
-  wartend: [...GESTOPPT, ZU],
+  // cascade of a dead predecessor, halt
+  wartend: GESTOPPT,
   // wartenAuf (an order edge added meanwhile, the end of a turn without PR), halt, parken
   laeuft: ['wartend', ...GESTOPPT],
   frage: ['wartend', ...GESTOPPT],
