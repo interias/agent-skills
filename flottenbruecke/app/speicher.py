@@ -278,7 +278,10 @@ class Speicher:
         """New or changed action; None when the driver already fetched an open one for the same target. geraet (#46):
         the name of the device that sent it, for the driver's Flottenlogbuch."""
         with self.lock, self.db:
-            if art == 'einstellen':
+            if art == 'hinweis':
+                # #300: every hint is its own, none replaces another
+                alt = None
+            elif art == 'einstellen':
                 # one open change per setting: the last one counts until the driver fetches it
                 name = json.loads(text)['name']
                 offen = self.db.execute("select * from handlungen where forge = ? and art = 'einstellen' and quittiert is null", (forge,))

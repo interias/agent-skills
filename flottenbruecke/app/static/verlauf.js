@@ -286,7 +286,7 @@
     const karte = t.closest?.('#e2-liste > [data-id]');
     if (!karte) return;
     // the level around the cards is a <details> too: only what lies inside the card counts
-    const eigen = t.closest('a, button, summary, details, input, textarea, select, label, .detail');
+    const eigen = t.closest('a, button, summary, details, input, textarea, select, label, .detail, .hw');
     if (!t.closest('[data-verlauf]') && ((eigen && karte.contains(eigen)) || String(getSelection?.() ?? ''))) return;
     const k = karten.find((c) => c.id === karte.dataset.id);
     if (!k) return;

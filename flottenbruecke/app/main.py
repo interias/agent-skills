@@ -455,6 +455,12 @@ def erzeuge(e: Einstellung | None = None) -> FastAPI:
                 raise HTTPException(409, 'Die Mission ist nicht freigegeben oder schon im Einsatz.')
         elif ep is None:
             raise HTTPException(404, 'Diese Mission kennt die Brücke nicht.')
+        elif h.art == 'hinweis':
+            # #300: to a mission the driver still works on (running, waiting, parked, in the queue); it hands the hint over at the next turn
+            if not b.get('hinweisAnnahme'):
+                raise HTTPException(409, 'Dieser Treiber nimmt keine Hinweise an (älterer Stand).')
+            if ep['stufe'] in ('gemergt', 'fertig', 'rest_offen') or ep.get('aufgegebenAm') or not ep.get('imEinsatz', True):
+                raise HTTPException(409, 'Die Mission ist nicht im Einsatz.')
         elif h.art in ('pausieren', 'fortsetzen', 'prioritaet', 'merge'):
             if ep['stufe'] in ('gemergt', 'fertig') or ep.get('aufgegebenAm') or not ep.get('imEinsatz', True):
                 raise HTTPException(409, 'Die Mission ist nicht im Einsatz.')

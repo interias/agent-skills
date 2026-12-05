@@ -351,6 +351,14 @@ a.dein-schritt:hover, button.dein-schritt:hover { background: #2a1d36; text-deco
 .wider { background: none; border: 0; padding: 0 0 0 6px; color: var(--lila); font: 600 12px var(--disp); letter-spacing: .06em; text-transform: uppercase; cursor: pointer; }
 .wider-form { display: grid; gap: 6px; margin-top: 6px; }
 .widerrufen { color: var(--lila); }
+/* #300: hints of the person to a mission, the field with the microphone */
+.hw { margin-top: 8px; }
+.hw-liste { list-style: none; margin: 0 0 4px; padding: 0; display: grid; gap: 2px; font-size: 13px; }
+.hw-liste li { display: flex; flex-wrap: wrap; gap: 0 8px; }
+.hw-text { color: var(--text); }
+.hw-form { display: grid; gap: 6px; margin-top: 6px; }
+.hw-form[hidden] { display: none; }
+.hw-mikro.an { background: var(--lila); color: #000; }
 
 /* ---- footer: the ticker of the logbook */
 .fuss { position: fixed; left: 0; right: 0; bottom: 0; display: grid; grid-template-columns: 70px 1fr auto auto; gap: 6px; align-items: end; padding: 0 max(16px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); background: linear-gradient(transparent, #000 30%); z-index: 5; }

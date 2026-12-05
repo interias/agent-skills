@@ -134,6 +134,13 @@ def _handlung(h: dict | None) -> dict | None:
     return None if h is None else {'id': h['id'], 'art': h['art'], 'text': h['text'], 'zeit': h['zeit'], 'abgeholt': bool(h['abgeholt']), 'quittiert': bool(h['quittiert'])}
 
 
+def _hinweise(beim_treiber: list[dict], unterwegs: list[dict]) -> list[dict]:
+    """#300: the last hints of a mission, oldest first: handed to the run, arrived at the driver, on their way to it."""
+    da = [{'text': h['text'], 'zeit': h['zeit'], 'stand': 'uebergeben' if h.get('uebergeben') else 'angekommen', 'uebergeben': h.get('uebergeben'), 'abgeholt': True} for h in beim_treiber]
+    weg = [{'text': h['text'], 'zeit': h['zeit'], 'stand': 'unterwegs', 'uebergeben': None, 'abgeholt': bool(h['abgeholt'])} for h in unterwegs]
+    return (da + weg)[-5:]
+
+
 def _einstellungen(b: dict, forge: str, handlungen: list[dict]) -> list[dict] | None:
     """The settings of a project (#59) with the change still on its way to the driver; None: an older driver reports none."""
     if not b.get('einstellungen'):
@@ -332,12 +339,19 @@ def tafel(projekte: list[dict], stufen_seit: dict, antworten: list[dict], jetzt:
 
         offen_h = {}
         for h in handlungen:
-            if h['forge'] == forge and not h['quittiert'] and h['art'] != 'einstellen':
+            if h['forge'] == forge and not h['quittiert'] and h['art'] not in ('einstellen', 'hinweis'):
                 offen_h[(h['epic'], HANDLUNG_GRUPPE[h['art']], h['nr'], h['seit'])] = h
         # #243: "Erledigt" on its way, by the key of its cause or step
         offen_erl = {h['text']: h for h in handlungen if h['forge'] == forge and not h['quittiert'] and h['art'] == 'erledigt'}
         # #282: "Issue anlegen" on its way, by the id of its card
         offen_lern = {h['text']: h for h in handlungen if h['forge'] == forge and not h['quittiert'] and h['art'] == 'lern_issue'}
+        # #300: the hints on their way, each its own, in the order sent
+        offen_hw: dict[int, list[dict]] = {}
+        for h in handlungen:
+            if h['forge'] == forge and not h['quittiert'] and h['art'] == 'hinweis':
+                offen_hw.setdefault(h['epic'], []).append(h)
+        hinweis_bar = lambda ep: bool(b.get('hinweisAnnahme')) and ep.get('imEinsatz', True) and not ep.get('aufgegebenAm') and ep['stufe'] not in FERTIG
+        hinweise = lambda ep: _hinweise(ep.get('hinweise') or [], offen_hw.get(ep['nr'], []))
         # #154: the update on its way to the driver (the button waits for it)
         liste[-1]['einspielen'] = _handlung(offen_h.get((0, 'einspielen', None, None)))
         # #125: linking the forge on its way to the machine
@@ -462,6 +476,9 @@ def tafel(projekte: list[dict], stufen_seit: dict, antworten: list[dict], jetzt:
                 'lage': _lage(ep.get('lage'), url),
                 # Tag Q: the usage of the mission so far; None from an older driver
                 'verbrauch': ep.get('verbrauch'),
+                # #300: the field "Hinweis an die Mission" and the hints of the person with their state
+                'hinweisBar': hinweis_bar(ep),
+                'hinweise': hinweise(ep),
             }
             if stufe in HALT and ep.get('aufgegebenAm'):
                 t = zeit(ep['aufgegebenAm'])
@@ -501,7 +518,7 @@ def tafel(projekte: list[dict], stufen_seit: dict, antworten: list[dict], jetzt:
                     erledigt.append({**karte, 'art': 'gemergt', 'zeit': t.isoformat()})
                 continue
             if stufe == 'wartend':
-                bereit.append({'forge': forge, 'repo': kurz, 'id': karte['id'], 'nr': nr, 'titel': ep.get('titel', ''), 'issueUrl': karte['issueUrl'], 'notiz': ep.get('notiz', ''), 'prio': bool(ep.get('prio')), 'prognose': ep.get('prognose'), 'pakete': karte['pakete'], 'entscheidungen': karte['entscheidungen'], 'pausiert': ep.get('pausiert'), 'lage': karte['lage']})
+                bereit.append({'forge': forge, 'repo': kurz, 'id': karte['id'], 'nr': nr, 'titel': ep.get('titel', ''), 'issueUrl': karte['issueUrl'], 'notiz': ep.get('notiz', ''), 'prio': bool(ep.get('prio')), 'prognose': ep.get('prognose'), 'pakete': karte['pakete'], 'entscheidungen': karte['entscheidungen'], 'pausiert': ep.get('pausiert'), 'lage': karte['lage'], 'aktiv': aktiv, 'forge': forge, 'hinweisBar': karte['hinweisBar'], 'hinweise': karte['hinweise']})
                 continue
             if stufe == 'pr':
                 rein = zeit(ep.get('schlangeSeit')) or seit_stufe
