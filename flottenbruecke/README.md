@@ -142,8 +142,8 @@ jetzt 24.23.0“. Der Mikrofon-Knopf diktiert mit der Spracherkennung des Browse
 sofort im Feld); der Text bleibt vor dem Senden änderbar, ohne Spracherkennung fehlt der Knopf. Ein laufender
 Zug wird nicht unterbrochen: Der Lauf bekommt den Hinweis unverändert mit seinem nächsten Zug, der Admiral mit
 seinem nächsten Frageblock zur Mission, das Issue sofort als Kommentar. Die Karte zeigt ihn als gesendet,
-angekommen oder übergeben. Ein Hinweis startet nichts: Eine geparkte Mission reiht erst „Neu einreihen“ wieder
-ein, dann geht er mit.
+angekommen oder übergeben. Ein Hinweis startet nichts: Eine geparkte Mission bleibt geparkt, bis du sie neu
+einreihst; dann geht er mit.
 
 **Steuern (#61), nur mit PIN:** Unter jeder Mission im Einsatz **Pausieren** oder **Fortsetzen** und
 **Priorität hoch** oder **Priorität normal**; unter „Freigegeben, nicht im Einsatz“ (offene Missionen mit
