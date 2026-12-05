@@ -321,6 +321,11 @@ export interface FlottenEpic extends EpicZustand {
   restKommentiert?: boolean;
   /** revocations of the person for the next turn: `widerruf: <Frage> → <neue Entscheidung>` */
   widerrufe?: string[];
+  /**
+   * #300: the person's hints from the bridge, oldest first: when it came, when the run got it (its next start or
+   * continuation) and when the admiral did (his next call for this mission); null: not yet
+   */
+  hinweise?: { text: string; zeit: string; lauf: string | null; admiral: string | null }[];
   /** the limit of packages at once changed on the bridge (#60), handed to the run when it is continued */
   grenze?: number;
   /**
@@ -1233,6 +1238,14 @@ class Treiber {
       text += `\nWiderruf des Menschen, als nächstes Paket umsetzen (liegt dein Pull Request schon offen: als Punkt der Nacharbeit):\n${ep.widerrufe.join('\n')}`;
       ep.widerrufe = [];
     }
+    // #300: the person's hints, unchanged, on every start or continuation: the turn boundary is the first moment a run can hear them
+    const hinweise = (ep.hinweise ?? []).filter((x) => !x.lauf);
+    if (hinweise.length) {
+      text += `\nHinweis des Menschen (über die Brücke, unverändert):\n${hinweise.map((x) => `- ${x.text}`).join('\n')}`;
+      const jetzt = new Date(this.w.jetzt()).toISOString();
+      for (const x of hinweise) x.lauf = jetzt;
+      this.ereignis(nr, `Hinweis an den Lauf übergeben: ${hinweise.map((x) => x.text.slice(0, 120)).join(' · ')}`);
+    }
     if (resume && ep.grenze !== undefined) {
       text += `\nGeänderter ${this.grenzText()} Gilt ab dem nächsten frei werdenden Platz, laufende Pakete laufen zu Ende.`;
     }
@@ -1892,7 +1905,10 @@ class Treiber {
     this.z.statistik.admiral++;
     // the admiral's own, as before #52: the person's answers are no precedent of his
     const frueher = this.z.entscheidungen.filter((d) => d.epic === nr && d.von !== 'mensch').map((d) => `- Frage „${d.frage}" → ${d.antwort} (${d.herkunft})`);
-    const kontext = `Mission #${nr} in ${this.e.forge}, Repository ${this.e.repo}.${frueher.length ? `\nFrühere Entscheidungen zu dieser Mission:\n${frueher.join('\n')}` : ''}`;
+    // #300: what the person told the mission since the admiral's last call: a fact from her, no answer to these questions
+    const hinweise = (ep.hinweise ?? []).filter((x) => !x.admiral);
+    for (const x of hinweise) x.admiral = new Date(this.w.jetzt()).toISOString();
+    const kontext = `Mission #${nr} in ${this.e.forge}, Repository ${this.e.repo}.${frueher.length ? `\nFrühere Entscheidungen zu dieser Mission:\n${frueher.join('\n')}` : ''}${hinweise.length ? `\nHinweise des Menschen zu dieser Mission (über die Brücke):\n${hinweise.map((x) => `- ${x.text}`).join('\n')}` : ''}`;
     this.beimAdmiral.set(nr, new Date(this.w.jetzt()).toISOString());
     this.brueckeBald();
     const r = await this.w
@@ -2124,6 +2140,7 @@ Dein Schritt bald: ${a.mensch_spaeter}` : text);
     if (h.art === 'erledigt') return this.erledigt(h);
     if (h.art === 'lern_issue') return this.lernIssueAnlegen(h);
     if (!ep) return this.ereignis(h.epic, `Handlung ${h.art} über die Brücke: Mission gehört nicht zu diesem Einsatz`);
+    if (h.art === 'hinweis') return this.hinweis(h, ep);
     if (h.art === 'widerruf') {
       const d = this.z.entscheidungen.find((x) => x.epic === h.epic && x.nr === h.nr && x.zeit === h.seit);
       if (!d) return this.ereignis(h.epic, `Widerruf über die Brücke zu Frage ${h.nr}: keine solche Entscheidung`);
@@ -2595,6 +2612,36 @@ Dein Schritt bald: ${a.mensch_spaeter}` : text);
     this.pauseVermerken(ep);
     if (ep.notiz === 'pausiert vom Menschen') ep.notiz = '';
     this.imLogbuch(nr, `Mission #${nr} fortgesetzt${ep.auftrag && !this.laufend.has(nr) ? ', der zurückgehaltene Zug geht an den Lauf' : ''}; ${HERKUNFT_BRUECKE}`);
+  }
+
+  /**
+   * #300: a hint of the person to a mission still in work. A turn under way is not interrupted: the hint waits in the
+   * state for the next start or continuation (starteLauf) and the admiral's next call (admiralFragen). It never starts
+   * a turn itself: a parked or blocked mission waits for Neu einreihen, a PR for its docking; only the person knows
+   * whether her words are a fact for later or the step the mission waits for. The issue gets it at once (rule 8 of
+   * mission/SKILL.md: nothing exists only in the chat).
+   */
+  hinweis(h: BrueckenHandlung, ep: FlottenEpic): void {
+    const nr = ep.nr;
+    const nein = (grund: string) => this.ereignis(nr, `Hinweis über die Brücke abgelehnt: ${grund}`);
+    if (!this.e.epics.includes(nr)) return nein('Mission ist nicht im Einsatz');
+    if (['gemergt', 'fertig', 'rest_offen'].includes(ep.stufe) || ep.aufgegebenAm) return nein(`Mission ist ${ep.aufgegebenAm ? 'aufgegeben' : stufeText(ep.stufe)}`);
+    const text = h.text!.trim().slice(0, 2000);
+    // the last twenty; one the run has not had yet is never dropped for a newer one
+    const alle = [...(ep.hinweise ?? []), { text, zeit: new Date(this.w.jetzt()).toISOString(), lauf: null, admiral: null }];
+    while (alle.length > 20 && alle[0].lauf) alle.shift();
+    ep.hinweise = alle;
+    const lage = this.laufend.has(nr)
+      ? 'der laufende Zug läuft zu Ende, der Hinweis geht mit dem nächsten Zug mit'
+      : ['blockiert', 'abgebrochen'].includes(ep.stufe)
+        ? 'bleibt liegen, bis die Mission neu eingereiht wird'
+        : ep.stufe === 'wartend'
+          ? 'geht mit dem Start mit'
+          : ep.stufe === 'frage'
+            ? 'geht mit der Antwort an den Lauf'
+            : 'geht mit dem nächsten Zug mit';
+    kommentar(this.forge, nr, `**Hinweis des Menschen (${HERKUNFT_BRUECKE})**\n\n${text}\n\nDer Treiber gibt ihn unverändert an den Lauf: ${lage}.\nHerkunft: ${HERKUNFT_BRUECKE}`);
+    this.imLogbuch(nr, `Hinweis vom Menschen: ${text.slice(0, 120)} — ${lage}`);
   }
 
   /**
@@ -3883,6 +3930,8 @@ Dein Schritt bald: ${a.mensch_spaeter}` : text);
           lage: this.lage(ep, pakete),
           // #243: why it needs the person, or what the fleet repairs itself; the limits of the bridge (modelle.py, Ursache)
           ursache: ep.ursache ? ursacheFuerBericht(ep.ursache) : null,
+          // #300: the last five for the card, "angekommen" until the run got it
+          hinweise: (ep.hinweise ?? []).slice(-5).map((x) => ({ text: x.text, zeit: x.zeit, uebergeben: x.lauf })),
           ...((v) => (v ? { verbrauch: v } : {}))(this.verbrauchFuerBericht(ep)),
           ...(detail.size && ['laeuft', 'nacharbeit', 'frage'].includes(ep.stufe) ? { plaetze: { belegt: this.laufend.has(ep.nr) ? belegt(detail.values()) : 0, ...(this.adapter ? { von: this.adapter.window } : {}) } } : {}),
         };
@@ -3895,6 +3944,7 @@ Dein Schritt bald: ${a.mensch_spaeter}` : text);
       kontenListe: this.kontenListe(),
       forgeStatus: this.forgeStand,
       projektHandlungen: true,
+      hinweisAnnahme: true,
       klonAngebot: this.klonAngebot(),
       adapterLuecken: this.adapterLuecken(),
       konten: this.alleKonten()

@@ -3117,3 +3117,94 @@ describe('Projekte über die Brücke (#126)', () => {
     }
   }, T);
 });
+
+describe('Hinweis des Menschen an eine Mission (#300)', () => {
+  const TEXT = 'Node ist jetzt 24.23.0, die Bedingung ist erfüllt';
+  const epic3 = (x: Bericht) => x.epics.find((e) => e.nr === 3);
+
+  it('takes hinweis from the bridge only with a mission and a text', () => {
+    expect(handlungenAusJson([{ id: 1, epic: 3, art: 'hinweis', nr: null, seit: null, text: TEXT, zeit: 'z', herkunft: 'h' }, { id: 2, epic: 3, art: 'hinweis', text: '  ' }, { id: 3, epic: 0, art: 'hinweis', text: TEXT }]).map((h) => h.id)).toEqual([1]);
+  });
+
+  it('a turn under way runs to its end: the hint goes to the admiral with the next question block and to the run with the answer, and stands at the issue', async () => {
+    const b = await attrappe(() => null, { handlung: (x) => (epic3(x)?.stufe === 'laeuft' && epic3(x)!.prozess ? { epic: 3, art: 'hinweis', text: TEXT, geraet: 'Handy' } : null) });
+    try {
+      const t = aufbau();
+      const buch = drehbuch([lauf(3, [{ warte: 600 }, { text: frage(3, 'tor', [{ betrifft: 'Lauf' }]) }]), admiral(3, [{ nr: 1, antwort: 'A', beim_menschen: false }]), lauf(3, [{ text: ende(3, 13) }])]);
+      const z = await fahre(t.einstellung(buch, [3], { bruecke: b.url }), t.welt);
+      const gesehen = buch.gesehen();
+      const admiralAufruf = gesehen.find((g) => g.eingabe.startsWith('FLOTTE-ADMIRAL'))!;
+      expect(admiralAufruf.eingabe).toContain(`Hinweise des Menschen zu dieser Mission (über die Brücke):\n- ${TEXT}`);
+      const laeufe = gesehen.filter((g) => /^Flotte, Mission #3\b/.test(g.eingabe));
+      expect(laeufe).toHaveLength(2);
+      expect(laeufe[0].eingabe).not.toContain(TEXT);
+      expect(laeufe[1].eingabe.endsWith(`\nHinweis des Menschen (über die Brücke, unverändert):\n- ${TEXT}`)).toBe(true);
+      const k = t.p.kommentare.filter((x) => x.nr === 3 && x.text.startsWith('**Hinweis des Menschen'));
+      expect(k).toHaveLength(1);
+      expect(k[0].text).toContain(TEXT);
+      expect(k[0].text).toMatch(/Herkunft: Mensch über die Brücke$/);
+      const texte = z.ereignisse.filter((e) => e.epic === 3).map((e) => e.text);
+      expect(texte.some((x) => x.startsWith(`Hinweis vom Menschen: ${TEXT}`) && x.includes('Gerät „Handy“'))).toBe(true);
+      expect(texte.some((x) => x.startsWith('Hinweis an den Lauf übergeben'))).toBe(true);
+      // the card: arrived, then handed over
+      const stand = b.berichte.map((x) => epic3(x)?.hinweise ?? []).filter((h) => h.length);
+      expect(stand[0]).toEqual([{ text: TEXT, zeit: expect.any(String), uebergeben: null }]);
+      expect(stand.at(-1)![0].uebergeben).toEqual(expect.any(String));
+      expect(b.berichte.every((x) => x.hinweisAnnahme === true)).toBe(true);
+      expect(z.epics['3'].stufe).toBe('fertig');
+    } finally {
+      await b.zu();
+    }
+  }, T);
+
+  it('a waiting mission gets the hint with its start', async () => {
+    const b = await attrappe(() => null, { handlung: (x) => (epic3(x)?.stufe === 'wartend' ? { epic: 3, art: 'hinweis', text: TEXT } : null) });
+    try {
+      const body = '## Betroffene Module\n- core\n\nÄndert `core/a.ts`.';
+      const t = aufbau({ bodies: { 3: body, 4: body }, labels: { 4: ['prio/hoch'] } });
+      const buch = drehbuch([lauf(4, [{ warte: 600 }, { text: ende(4, 14) }]), lauf(3, [{ text: ende(3, 13) }])]);
+      const z = await fahre(t.einstellung(buch, [3, 4], { bruecke: b.url }), t.welt);
+      const start3 = buch.gesehen().find((g) => /^Flotte, Mission #3\b/.test(g.eingabe))!;
+      expect(start3.eingabe).toMatch(/Rufe den Skill[\s\S]*\nHinweis des Menschen \(über die Brücke, unverändert\):\n- Node ist jetzt/);
+      expect(z.ereignisse.some((e) => e.epic === 3 && /^Hinweis vom Menschen: .*geht mit dem Start mit/.test(e.text))).toBe(true);
+    } finally {
+      await b.zu();
+    }
+  }, T);
+
+  it('a parked mission is not started by a hint: it waits for Neu einreihen and goes along then', async () => {
+    const geparkt = (x: Bericht) => epic3(x)?.stufe === 'blockiert';
+    const b = await attrappe(() => null, { handlung: (x) => (!geparkt(x) ? null : epic3(x)!.hinweise?.length ? { epic: 3, art: 'einreihen' } : { epic: 3, art: 'hinweis', text: TEXT }) });
+    try {
+      const t = aufbau();
+      const parken = 'Geparkt.\n\nFLOTTE-ENDE 3\nMensch: warten-auf o/infra#45 — Node auf 24.16.0 heben\n\n### Was das Epic offen lässt\nalles';
+      const buch = drehbuch([lauf(3, [{ text: parken }]), lauf(3, [{ text: ende(3, 13) }])]);
+      const z = await fahre(t.einstellung(buch, [3], { bruecke: b.url, dauerhaft: true, maxDauerMs: 6000 }), t.welt);
+      // between the hint and the requeueing the mission stays parked, the hint waits
+      const dazwischen = b.berichte.find((x) => geparkt(x) && epic3(x)!.hinweise?.length)!;
+      expect(epic3(dazwischen)!.hinweise![0].uebergeben).toBeNull();
+      expect(z.ereignisse.some((e) => e.epic === 3 && /^Hinweis vom Menschen: .*bleibt liegen, bis die Mission neu eingereiht wird/.test(e.text))).toBe(true);
+      const laeufe = buch.gesehen().filter((g) => /^Flotte, Mission #3\b/.test(g.eingabe));
+      expect(laeufe).toHaveLength(2);
+      expect(laeufe[1].eingabe).toMatch(/neu eingereiht[\s\S]*\nHinweis des Menschen \(über die Brücke, unverändert\):\n- Node ist jetzt/);
+      expect(z.epics['3'].stufe).toBe('fertig');
+    } finally {
+      await b.zu();
+    }
+  }, T);
+
+  it('after the docking a hint is refused with an event, nothing reaches a run', async () => {
+    const b = await attrappe(() => null, { handlung: (x) => (epic3(x)?.stufe === 'fertig' ? { epic: 3, art: 'hinweis', text: TEXT } : null) });
+    try {
+      const t = aufbau();
+      const buch = drehbuch([lauf(3, [{ text: ende(3, 13) }])]);
+      const z = await fahre(t.einstellung(buch, [3], { bruecke: b.url, dauerhaft: true, maxDauerMs: 4000 }), t.welt);
+      expect(z.ereignisse.some((e) => e.epic === 3 && /^Hinweis über die Brücke abgelehnt: Mission ist/.test(e.text))).toBe(true);
+      expect(z.epics['3'].hinweise ?? []).toEqual([]);
+      expect(t.p.kommentare.some((k) => k.text.startsWith('**Hinweis des Menschen'))).toBe(false);
+      expect(b.hQuittungen.length).toBeGreaterThan(0);
+    } finally {
+      await b.zu();
+    }
+  }, T);
+});

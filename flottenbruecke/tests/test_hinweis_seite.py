@@ -56,7 +56,7 @@ def test_ohne_spracherkennung_kein_mikrofon(welt):
     assert karte.locator('[data-hw-mikro]').count() == 0
     # a tap into the field does not open the history of the mission
     karte.locator('.hw-form textarea').click()
-    assert not seite.locator('#verlauf').evaluate('el => el.classList.contains("offen")')
+    assert not seite.locator('#verlauf').evaluate('el => el.classList.contains("auf")')
 
 
 def test_diktat_fuellt_das_feld_und_der_text_bleibt_aenderbar(welt):
