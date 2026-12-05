@@ -15,7 +15,7 @@ const WORT = { ok: 'ok', warn: 'warn', hold: 'halt' };
 const PHASE = { implementer: 'Ingenieur', review: 'Erster Offizier', nachbesserung: 'Nachbesserung', merge: 'Andocken', abgebrochen: 'Prüfung abgebrochen' };
 const STUFE = { mechanisch: 'Mechanisch', standard: 'Standard', urteil: 'Urteil', 'urteil-hoch': 'Urteil hoch' };
 const PAKET = { fertig: 'fertig', laeuft: 'läuft', geparkt: 'geparkt (Frage)', blockiert: 'blockiert', zurueckgelassen: 'zurückgelassen', offen: 'offen' };
-const HANDLUNG = { einreihen: 'Neu einreihen', aufgeben: 'Aufgeben', widerruf: 'Widerruf', aufnehmen: 'Aufnehmen', pausieren: 'Pausieren', fortsetzen: 'Fortsetzen', prioritaet: 'Priorität', merge: 'Andocken' };
+const HANDLUNG = { einreihen: 'Neu einreihen', aufgeben: 'Aufgeben', widerruf: 'Widerruf', aufnehmen: 'Aufnehmen', pausieren: 'Pausieren', fortsetzen: 'Fortsetzen', prioritaet: 'Priorität', merge: 'Andocken', hinweis: 'Hinweis' };
 // #112: how a mission merges (the key stays merge): the driver after the gate, or a person looks at every PR
 const ANDOCKEN = { automatisch: 'automatisch nach Andockprüfung', mensch: 'Mensch prüft jedes Andocken' };
 const andockenWort = (text) => (text ? ANDOCKEN[text] ?? text : 'zurück zum Vorschlag');
@@ -171,7 +171,7 @@ function klasse(it) {
 function inArbeit(el) {
   if (el.contains(document.activeElement) && document.activeElement !== document.body) return true;
   // a revocation being written, on level 3 or in the detail of an epic (#52)
-  if ([...el.querySelectorAll('.wider-form textarea')].some((f) => f.value.trim())) return true;
+  if ([...el.querySelectorAll('.wider-form textarea, .hw-form textarea')].some((f) => f.value.trim())) return true;
   const e = entwurf.get(el.dataset.id);
   return Boolean(e && (e.wahl?.length || e.text || e.aendern));
 }
@@ -373,7 +373,7 @@ function ursacheHtml(x, t) {
   const quelle = u.quelle === 'zusammengefasst' ? 'Kurzzeile zusammengefasst von einem kleinen Modell' : `Ursache aus dem Katalog: ${esc(URSACHE[u.art] ?? u.art)}`;
   const log = x.issueUrl ? ` · <a href="${esc(x.issueUrl)}">ganzer Grund am Issue</a>` : '';
   const details = `<details class="falte" data-falte="details:${esc(x.id)}"${auf.has(`details:${x.id}`) ? ' open' : ''}><summary>Details</summary>${fehler ? `<pre class="fehler">${esc(fehler)}</pre>` : ''}<p class="quelle">${quelle}${log}</p></details>`;
-  return `${kopfz}<p class="was">${esc(u.kurz)}</p>${wer}${schritt}${befehl}${geprueft}${unten}${betrifft}${details}`;
+  return `${kopfz}<p class="was">${esc(u.kurz)}</p>${wer}${schritt}${befehl}${geprueft}${unten}${betrifft}${details}${hinweiseHtml(x)}`;
 }
 
 // #243: a step of the person a decision of the admiral announced; yellow, "Erledigt" takes it away
@@ -427,11 +427,12 @@ function blockadeHtml(x, t) {
   }
   // the driver's sentence usually names the reason already, a parked card its step: then no heading repeats it
   const kopf = geparkt || x.lage?.satz.includes(erste) ? '' : `<h3>${esc(erste)}</h3>`;
-  return `${kopfz}${lageHtml(x)}${kopf}${titel}${lage}${log}${unten}`;
+  return `${kopfz}${lageHtml(x)}${kopf}${titel}${lage}${log}${unten}${hinweiseHtml(x)}`;
 }
 
 function blockadeVerdrahten(el, x) {
   falteMerken(el);
+  hinweisVerdrahten(el, x);
   el.querySelector('[data-erledigt]')?.addEventListener('click', async () => {
     const text = x.form === 'bald' ? x.schluessel : x.ursache.schluessel;
     // main red holds several missions: the first one carries "Erledigt", the driver checks the base once
@@ -492,7 +493,7 @@ function ebene2(t) {
 // a ready epic: one line, below it its child tickets as the bar of level 2 (in spec mode the run's packages, none before its start)
 function bereitHtml(b) {
   const nr = b.issueUrl ? `<a class="nr" href="${esc(b.issueUrl)}">#${b.nr}</a>` : `<span class="nr">#${b.nr}</span>`;
-  return `<span class="b-zeile">${b.prio ? '<span class="prio">prio</span>' : ''}${nr} <span translate="no">${esc(b.titel)}</span>${b.notiz ? ` <small>· ${esc(b.notiz)}</small>` : ''}${b.prognose ? ` <small class="prognose" title="Prognose aus den gemessenen Missionen dieses Projekts, ohne Wartezeit auf Fragen">· voraussichtlich ${esc(spanne(b.prognose))}</small>` : ''}</span>${paketeHtml(b)}`;
+  return `<span class="b-zeile">${b.prio ? '<span class="prio">prio</span>' : ''}${nr} <span translate="no">${esc(b.titel)}</span>${b.notiz ? ` <small>· ${esc(b.notiz)}</small>` : ''}${b.prognose ? ` <small class="prognose" title="Prognose aus den gemessenen Missionen dieses Projekts, ohne Wartezeit auf Fragen">· voraussichtlich ${esc(spanne(b.prognose))}</small>` : ''}</span>${paketeHtml(b)}${hinweiseHtml(b)}`;
 }
 
 // #272: a docked mission with Reste: its line with the docked PR, below it each Rest with labels and since when
@@ -578,6 +579,7 @@ function paketeHtml(x) {
 }
 
 function paketeVerdrahten(el, x) {
+  hinweisVerdrahten(el, x);
   const neu = () => {
     el.dataset.sig = '';
     el.innerHTML = (x.form === 'bereit' ? bereitHtml : laufHtml)(x);
@@ -619,14 +621,14 @@ function laufHtml(x) {
     const pr = x.prUrl ? `<a href="${esc(x.prUrl)}">PR #${x.pr}</a>` : x.pr ? `PR #${x.pr}` : '';
     const gate = x.lage ? '' : x.gateLauf ? gateLaufHtml(x.gateLauf) : x.gateSeit ? zeitHtml(x.gateSeit, 'Andockprüfung seit {}', null, 'rel gate') : '';
     // the driver's line says what happens; the PR stays a link in the line below, which the phone shows too
-    if (x.lage) return `${kopfz}${titel}${lageHtml(x)}${paketeHtml(x)}<div class="zeile"><span>${x.position ? `Platz ${x.position}` : 'Schlange'}</span><span>${pr ? `${pr} · ` : ''}${zeitHtml(x.seit, 'in der Schlange seit {}')}${gate ? ` · ${gate}` : ''}</span></div>${VERLAUF_KNOPF}`;
-    return `${kopfz}${titel}<span class="schritt">${pr}${x.notiz ? ` · ${esc(x.notiz)}` : ''}</span>${paketeHtml(x)}<div class="zeile"><span>${x.position ? `Platz ${x.position}` : 'Schlange'}</span><span>${zeitHtml(x.seit, 'in der Schlange seit {}')}${gate ? ` · ${gate}` : ''}</span></div>${VERLAUF_KNOPF}`;
+    if (x.lage) return `${kopfz}${titel}${lageHtml(x)}${paketeHtml(x)}<div class="zeile"><span>${x.position ? `Platz ${x.position}` : 'Schlange'}</span><span>${pr ? `${pr} · ` : ''}${zeitHtml(x.seit, 'in der Schlange seit {}')}${gate ? ` · ${gate}` : ''}</span></div>${hinweiseHtml(x)}${VERLAUF_KNOPF}`;
+    return `${kopfz}${titel}<span class="schritt">${pr}${x.notiz ? ` · ${esc(x.notiz)}` : ''}</span>${paketeHtml(x)}<div class="zeile"><span>${x.position ? `Platz ${x.position}` : 'Schlange'}</span><span>${zeitHtml(x.seit, 'in der Schlange seit {}')}${gate ? ` · ${gate}` : ''}</span></div>${hinweiseHtml(x)}${VERLAUF_KNOPF}`;
   }
-  if (x.lage) return `${kopfz}${titel}${kopfmeta}${lageHtml(x)}${paketeHtml(x)}${lebenHtml(x)}${VERLAUF_KNOPF}`;
+  if (x.lage) return `${kopfz}${titel}${kopfmeta}${lageHtml(x)}${paketeHtml(x)}${lebenHtml(x)}${hinweiseHtml(x)}${VERLAUF_KNOPF}`;
   const was = x.wartetAufDich ? `wartet auf dich${x.fragen ? ` (${x.fragen} ${x.fragen === 1 ? 'Frage' : 'Fragen'})` : ''}` : x.notiz && x.notiz !== x.schritt ? x.notiz : '';
   const offen = auf.has(`kurz:${x.id}`) ? ' auf' : '';
   const schritt = x.schritt ? `<span class="schritt${offen}">${esc(x.schritt)}${was ? ` · ${esc(was)}` : ''}</span>` : was ? `<span class="schritt${offen}">${esc(was)}</span>` : '';
-  return `${kopfz}${titel}${kopfmeta}${schritt}${paketeHtml(x)}${lebenHtml(x)}${VERLAUF_KNOPF}`;
+  return `${kopfz}${titel}${kopfmeta}${schritt}${paketeHtml(x)}${lebenHtml(x)}${hinweiseHtml(x)}${VERLAUF_KNOPF}`;
 }
 
 // Tag Q: the usage of the mission so far in one line under the head with its running time: estimated share of the week,
@@ -870,6 +872,111 @@ function widerrufVerdrahten(wo, d, neu) {
       await laden();
     }
   });
+}
+
+// ---- #300: a hint of the person to a mission the driver still works on. A turn under way is not interrupted: the run
+// gets it unchanged at its next turn, the admiral with its next question block, the issue as a comment. The text stays
+// editable until it is sent; the microphone (the browser's speech recognition) only fills the field.
+
+const SPRACHE = window.SpeechRecognition || window.webkitSpeechRecognition || null;
+const HINWEIS_STAND = { unterwegs: 'gesendet', angekommen: 'angekommen, geht mit dem nächsten Zug an den Lauf', uebergeben: 'an den Lauf übergeben' };
+const hinweisSchluessel = (x) => `hinweis:${x.forge}#${x.nr ?? x.epic}`;
+let diktat = null; // the recognition under way: { k, erkennung }
+
+function hinweiseHtml(x) {
+  const zeilen = (x.hinweise ?? []).map((h) => `<li class="${esc(h.stand)}"><span class="hw-text" translate="no">${esc(h.text)}</span><span class="status${h.stand === 'unterwegs' ? '' : ' gut'}">${esc(uhrzeit(h.zeit))} · ${h.stand === 'uebergeben' ? `${HINWEIS_STAND.uebergeben} ${esc(uhrzeit(h.uebergeben))}` : h.stand === 'unterwegs' && !x.aktiv ? 'gesendet, kein Treiber läuft, er holt es bei seinem nächsten Start ab' : HINWEIS_STAND[h.stand] ?? esc(h.stand)}</span></li>`).join('');
+  const liste = zeilen ? `<ol class="hw-liste" aria-label="Hinweise an die Mission">${zeilen}</ol>` : '';
+  if (!x.hinweisBar || !stand?.pin) return liste ? `<section class="hw">${liste}</section>` : '';
+  const k = hinweisSchluessel(x);
+  const offen = auf.has(k);
+  const mikro = SPRACHE ? `<button type="button" class="knopf zweit klein hw-mikro" data-hw-mikro aria-pressed="false" aria-label="Diktieren" title="Diktieren: die Erkennung schreibt ins Feld, vor dem Senden änderbar">🎤</button>` : '';
+  const form = `<div class="hw-form"${offen ? '' : ' hidden'}><textarea maxlength="2000" placeholder="Was soll der Lauf wissen? Er bekommt es unverändert bei seinem nächsten Zug." aria-label="Hinweis an die Mission">${esc(entwurf.get(k)?.text ?? '')}</textarea><div class="knoepfe"><button type="button" class="knopf haupt klein" data-hw-senden>Hinweis senden</button>${mikro}<button type="button" class="knopf zweit klein" data-hw-zu>Abbrechen</button><span class="status"></span></div></div>`;
+  return `<section class="hw">${liste}<button type="button" class="wider" data-hw aria-expanded="${offen}">› Hinweis an die Mission</button>${form}</section>`;
+}
+
+function hinweisVerdrahten(el, x) {
+  const k = hinweisSchluessel(x);
+  const knopf = el.querySelector('[data-hw]');
+  const form = el.querySelector('.hw-form');
+  if (!knopf || !form) return;
+  const feld = form.querySelector('textarea');
+  const status = form.querySelector('.status');
+  const mikro = form.querySelector('[data-hw-mikro]');
+  const zeigen = (an) => {
+    an ? auf.add(k) : auf.delete(k);
+    form.hidden = !an;
+    knopf.setAttribute('aria-expanded', String(an));
+  };
+  knopf.addEventListener('click', () => {
+    zeigen(form.hidden);
+    if (!form.hidden) feld.focus();
+  });
+  feld.addEventListener('input', () => entwurf.set(k, { text: feld.value }));
+  form.querySelector('[data-hw-zu]').addEventListener('click', () => {
+    if (diktat?.k === k) diktat.erkennung.stop();
+    entwurf.delete(k);
+    feld.value = '';
+    zeigen(false);
+  });
+  mikro?.addEventListener('click', () => diktieren(k, feld, mikro, status));
+  form.querySelector('[data-hw-senden]').addEventListener('click', async () => {
+    if (diktat?.k === k) diktat.erkennung.stop();
+    const text = feld.value.trim();
+    if (!text) {
+      status.className = 'status schlecht';
+      status.textContent = 'Hinweis schreiben oder diktieren';
+      return;
+    }
+    if (await senden('/api/handlung', { forge: x.forge, epic: x.nr ?? x.epic, art: 'hinweis', text }, form, status)) {
+      entwurf.delete(k);
+      // the sent text would hold the card in inArbeit and keep the form on screen
+      feld.value = '';
+      zeigen(false);
+      await laden();
+    }
+  });
+}
+
+// the browser's speech recognition in German: interim results go into the field as they come, after what stood there
+function diktieren(k, feld, knopf, status) {
+  if (diktat) {
+    diktat.erkennung.stop();
+    return;
+  }
+  const erkennung = new SPRACHE();
+  erkennung.lang = 'de-DE';
+  erkennung.interimResults = true;
+  erkennung.continuous = true;
+  const vorher = feld.value.trim() ? `${feld.value.trimEnd()} ` : '';
+  const an = (ja) => {
+    knopf.classList.toggle('an', ja);
+    knopf.setAttribute('aria-pressed', String(ja));
+    knopf.setAttribute('aria-label', ja ? 'Diktat beenden' : 'Diktieren');
+  };
+  erkennung.onresult = (ev) => {
+    feld.value = vorher + [...ev.results].map((r) => r[0].transcript).join('').trim();
+    entwurf.set(k, { text: feld.value });
+  };
+  erkennung.onerror = (ev) => {
+    status.className = 'status schlecht';
+    status.textContent = ev.error === 'not-allowed' || ev.error === 'service-not-allowed' ? 'Mikrofon nicht erlaubt' : 'Diktat abgebrochen, bitte tippen';
+  };
+  erkennung.onend = () => {
+    if (diktat?.erkennung === erkennung) diktat = null;
+    an(false);
+    if (status.textContent === 'hört zu …') status.textContent = '';
+  };
+  diktat = { k, erkennung };
+  an(true);
+  status.className = 'status';
+  status.textContent = 'hört zu …';
+  try {
+    erkennung.start();
+  } catch {
+    diktat = null;
+    an(false);
+    status.textContent = 'Diktat geht hier nicht, bitte tippen';
+  }
 }
 
 // ---- sending from a paired device (#46); the PIN only where the machine itself is asked

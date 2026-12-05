@@ -10,9 +10,11 @@ from pydantic import BaseModel, BeforeValidator, Field, ValidationError, model_v
 
 EpicStufe = Literal['wartend', 'laeuft', 'frage', 'pr', 'gemergt', 'nacharbeit', 'fertig', 'rest_offen', 'blockiert', 'abgebrochen']
 # the actions that exclude each other until the driver fetches them: the last one of a group counts (#61)
-HANDLUNG_GRUPPE = {'einreihen': 'halt', 'aufgeben': 'halt', 'pausieren': 'pause', 'fortsetzen': 'pause', 'prioritaet': 'prioritaet', 'aufnehmen': 'aufnehmen', 'widerruf': 'widerruf', 'einstellen': 'einstellen', 'merge': 'merge', 'triage': 'triage', 'triage-antwort': 'triage-antwort', 'triage-widerruf': 'triage-widerruf', 'schnitt-widerruf': 'schnitt-widerruf', 'einspielen': 'einspielen', 'konto_anlegen': 'konto_anlegen', 'konto_deaktivieren': 'konto_aktiv', 'konto_aktivieren': 'konto_aktiv', 'konto_anmelden': 'konto_anmelden', 'forge_verknuepfen': 'forge_verknuepfen', 'projekt_hinzufuegen': 'projekt_hinzufuegen', 'projekt_entfernen': 'projekt_entfernen', 'erledigt': 'erledigt', 'lern_issue': 'lern_issue'}
+HANDLUNG_GRUPPE = {'einreihen': 'halt', 'aufgeben': 'halt', 'pausieren': 'pause', 'fortsetzen': 'pause', 'prioritaet': 'prioritaet', 'aufnehmen': 'aufnehmen', 'widerruf': 'widerruf', 'einstellen': 'einstellen', 'merge': 'merge', 'triage': 'triage', 'triage-antwort': 'triage-antwort', 'triage-widerruf': 'triage-widerruf', 'schnitt-widerruf': 'schnitt-widerruf', 'einspielen': 'einspielen', 'konto_anlegen': 'konto_anlegen', 'konto_deaktivieren': 'konto_aktiv', 'konto_aktivieren': 'konto_aktiv', 'konto_anmelden': 'konto_anmelden', 'forge_verknuepfen': 'forge_verknuepfen', 'projekt_hinzufuegen': 'projekt_hinzufuegen', 'projekt_entfernen': 'projekt_entfernen', 'erledigt': 'erledigt', 'lern_issue': 'lern_issue', 'hinweis': 'hinweis'}
 # #126: the longest folder path of projekt_hinzufuegen (the classic Windows limit)
 PROJEKT_ORDNER_MAX = 260
+# #300: a hint of the person to a mission, as the run gets it
+HINWEIS_MAX = 2000
 # the link of projekt_hinzufuegen: https://<host>/<owner>/<name>; the hosts allowed are github.com and the Gitea forges the driver reports
 PROJEKT_LINK_MAX = 300
 # the most notes a choice of the Frachtraum names for one triage run
@@ -332,6 +334,14 @@ class Rest(BaseModel):
     seit: str | None = Field(None, max_length=40)
 
 
+class Hinweis(BaseModel):
+    """#300: a hint of the person the driver holds for the mission; uebergeben: when the run got it, None while it waits for the next turn."""
+
+    text: str = Field(max_length=HINWEIS_MAX)
+    zeit: str = Field(max_length=40)
+    uebergeben: str | None = Field(None, max_length=40)
+
+
 class Epic(BaseModel):
     nr: int
     titel: str = Field('', max_length=300)
@@ -382,6 +392,8 @@ class Epic(BaseModel):
     verbrauch: Verbrauch | None = None
     # #272: the Reste of a docked mission; the driver sends it as fertig with this list, an older driver without it
     rest: list[Rest] = Field([], max_length=200)
+    # #300: the person's hints the driver holds, newest last; an older driver has none
+    hinweise: list[Hinweis] = Field([], max_length=20)
 
 
 class Fenster(BaseModel):
@@ -812,6 +824,8 @@ class Bericht(BaseModel):
     bald: list[BaldSchritt] = Field([], max_length=50)
     # #282: the proposals for the skills, each a card "Issue in agent-skills anlegen?"; an older driver has none
     lernKarten: list[LernKarte] = Field([], max_length=20)
+    # #300: the driver takes the action hinweis; an older one does not
+    hinweisAnnahme: bool = False
 
 
 # ---- Werft (#90, agent-skills/ADR-0005): the report of the Werft of a machine and the actions of the person for it
@@ -986,14 +1000,14 @@ class Handlung(BaseModel):
     forge: str = Field(max_length=200)
     # the epic; triage-antwort and triage-widerruf: the ticket; schnitt-widerruf: the mission; einstellen, triage and einspielen: 0
     epic: int
-    art: Literal['einreihen', 'aufgeben', 'widerruf', 'einstellen', 'aufnehmen', 'pausieren', 'fortsetzen', 'prioritaet', 'merge', 'triage', 'triage-antwort', 'triage-widerruf', 'schnitt-widerruf', 'einspielen', 'konto_anlegen', 'konto_deaktivieren', 'konto_aktivieren', 'konto_anmelden', 'forge_verknuepfen', 'projekt_hinzufuegen', 'projekt_entfernen', 'erledigt', 'lern_issue']
+    art: Literal['einreihen', 'aufgeben', 'widerruf', 'einstellen', 'aufnehmen', 'pausieren', 'fortsetzen', 'prioritaet', 'merge', 'triage', 'triage-antwort', 'triage-widerruf', 'schnitt-widerruf', 'einspielen', 'konto_anlegen', 'konto_deaktivieren', 'konto_aktivieren', 'konto_anmelden', 'forge_verknuepfen', 'projekt_hinzufuegen', 'projekt_entfernen', 'erledigt', 'lern_issue', 'hinweis']
     # widerruf: the decision (its nr and zeit); triage-antwort: the question (nr, seit); triage-widerruf: the decision (seit = its zeit)
     nr: int | None = None
     seit: str | None = Field(None, max_length=40)
     # widerruf: the new decision, unchanged to the run; einstellen: {"name", "wert"} as JSON; prioritaet: hoch or normal;
     # merge (#112): automatisch or mensch, None back to the proposal; triage-antwort: {"option", "text"} as JSON;
     # triage-widerruf and schnitt-widerruf: the person's objection; erledigt (#243): the key of the cause, `bald:<id>` or (#282) `lern:<id>`;
-    # lern_issue (#282): the id of the card
+    # lern_issue (#282): the id of the card; hinweis (#300): the hint, as the run gets it
     text: str | None = Field(None, max_length=4000)
 
     @model_validator(mode='after')
@@ -1028,6 +1042,11 @@ class Handlung(BaseModel):
             # #282: the card of the learning loop whose issue the driver creates; the bridge checks it against the report
             if self.epic < 0 or not self.text or len(self.text) > 100:
                 raise ValueError('Lern-Issue: eine Mission und die Kennung der Karte')
+            self.nr, self.seit = None, None
+        elif self.art == 'hinweis':
+            # #300: the person's words to a mission, unchanged to the run at its next turn
+            if self.epic < 1 or not self.text or len(self.text) > HINWEIS_MAX:
+                raise ValueError(f'Hinweis: eine Mission und 1–{HINWEIS_MAX} Zeichen')
             self.nr, self.seit = None, None
         elif self.art == 'triage-widerruf':
             if self.epic < 1 or not self.seit or not self.text:

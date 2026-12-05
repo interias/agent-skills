@@ -136,6 +136,15 @@ ist, mit „Neu einreihen“. Die Daten stehen im Bericht des Treibers
 (`nach[]` je Mission ist neu, siehe `SCHNITTSTELLE.md`); die Brücke fragt keine Forge. Ein älterer Treiber
 ohne `nach[]` zeigt die Missionen ohne Kanten.
 
+**Hinweis an die Mission (#300), nur mit PIN:** Unter jeder Karte einer Mission, die läuft, wartet, geparkt
+oder blockiert ist oder im Pull Request steht, öffnet „› Hinweis an die Mission“ ein Feld, etwa für „Node ist
+jetzt 24.23.0“. Der Mikrofon-Knopf diktiert mit der Spracherkennung des Browsers (Deutsch, Zwischenergebnisse
+sofort im Feld); der Text bleibt vor dem Senden änderbar, ohne Spracherkennung fehlt der Knopf. Ein laufender
+Zug wird nicht unterbrochen: Der Lauf bekommt den Hinweis unverändert mit seinem nächsten Zug, der Admiral mit
+seinem nächsten Frageblock zur Mission, das Issue sofort als Kommentar. Die Karte zeigt ihn als gesendet,
+angekommen oder übergeben. Ein Hinweis startet nichts: Eine geparkte Mission bleibt geparkt, bis du sie neu
+einreihst; dann geht er mit.
+
 **Steuern (#61), nur mit PIN:** Unter jeder Mission im Einsatz **Pausieren** oder **Fortsetzen** und
 **Priorität hoch** oder **Priorität normal**; unter „Freigegeben, nicht im Einsatz“ (offene Missionen mit
 `ready_label`, die der Treiber nicht fährt, etwa neben `--epics`) **Aufnehmen**, nach einer Rückfrage.

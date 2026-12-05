@@ -183,7 +183,10 @@
       "plaetze": {
         "belegt": 3,
         "von": 3
-      }
+      },
+      "hinweise": [
+        {"text": "Node ist jetzt 24.23.0, die Vorbedingung aus dem Pull Request ist erfüllt", "zeit": "2026-11-20T14:20:00Z", "uebergeben": null}
+      ]
     },
     {
       "nr": 39,
@@ -781,6 +784,7 @@
   ],
   "forgeStatus": { "art": "github", "forge": "interias/flotte-probe", "angemeldet": true, "konto": "interias", "rechte": "ok", "treiber": true },
   "projektHandlungen": true,
+  "hinweisAnnahme": true,
   "klonAngebot": { "gitea": [], "eltern": "~\\git" },
   "adapterLuecken": [],
   "bald": [{"id": "39-1763647200000-0", "epic": 39, "kurz": "#41 dockt erst an, wenn config/flotte.json auf main liegt.", "warum": "Admiral zu Frage 2: Darf #41 vor der Konfigurationsdatei andocken?", "zeit": "2026-11-20T13:40:00Z"}],

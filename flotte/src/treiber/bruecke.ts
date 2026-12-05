@@ -57,11 +57,12 @@ export interface BrueckenAntwort {
  * #243: erledigt at a card of "Braucht dich": text the key of the cause (epic one mission it holds), or `bald:<id>` for
  * a step of the admiral's ("Dein Schritt bald"); text `lern:<id>` drops a card of the learning loop.
  * #282: lern_issue (epic the mission, text the id of a card in lernKarten) creates the issue of that card in the skills repository.
+ * #300: hinweis (epic the mission, text the person's words) goes to the run at its next turn and to the admiral's next call.
  */
 export interface BrueckenHandlung {
   id: number;
   epic: number;
-  art: 'einreihen' | 'aufgeben' | 'widerruf' | 'einstellen' | 'aufnehmen' | 'pausieren' | 'fortsetzen' | 'prioritaet' | 'merge' | 'triage' | 'triage-antwort' | 'triage-widerruf' | 'schnitt-widerruf' | 'einspielen' | 'konto_anlegen' | 'konto_deaktivieren' | 'konto_aktivieren' | 'konto_anmelden' | 'forge_verknuepfen' | 'projekt_hinzufuegen' | 'projekt_entfernen' | 'erledigt' | 'lern_issue';
+  art: 'einreihen' | 'aufgeben' | 'widerruf' | 'einstellen' | 'aufnehmen' | 'pausieren' | 'fortsetzen' | 'prioritaet' | 'merge' | 'triage' | 'triage-antwort' | 'triage-widerruf' | 'schnitt-widerruf' | 'einspielen' | 'konto_anlegen' | 'konto_deaktivieren' | 'konto_aktivieren' | 'konto_anmelden' | 'forge_verknuepfen' | 'projekt_hinzufuegen' | 'projekt_entfernen' | 'erledigt' | 'lern_issue' | 'hinweis';
   nr: number | null;
   seit: string | null;
   text: string | null;
@@ -162,6 +163,8 @@ export interface BerichtEpic {
   verbrauch?: BerichtVerbrauch;
   /** #243: why it needs the person (or what the fleet repairs itself): short line, who, step, button, error line; null: nothing */
   ursache: Ursache | null;
+  /** #300: the person's last hints, oldest first; uebergeben: when the run got it, null while it waits for the next turn */
+  hinweise: { text: string; zeit: string; uebergeben: string | null }[];
 }
 
 /** #243: a cause within the limits of the bridge (flottenbruecke/app/modelle.py, Ursache): cut, never refused */
@@ -252,6 +255,8 @@ export interface Bericht {
   forgeStatus?: { art: 'github' | 'gitea'; forge: string; angemeldet: boolean; konto: string | null; rechte: 'ok' | 'fehlt' | null; treiber: boolean } | null;
   /** #126: the driver fetches projekt_hinzufuegen and projekt_entfernen */
   projektHandlungen?: boolean;
+  /** #300: the driver fetches hinweis */
+  hinweisAnnahme?: boolean;
   /** projekt_hinzufuegen with a link: the Gitea forges (https origins) allowed besides github.com, the folder new clones go to; null: not readable */
   klonAngebot?: { gitea: string[]; eltern: string } | null;
   /** the keys of the adapter still in <…> as in the template; while there are any, no mission starts */
@@ -400,7 +405,7 @@ export function handlungenAusJson(roh: unknown): BrueckenHandlung[] {
       typeof h === 'object' &&
       Number.isInteger(h.id) &&
       Number.isInteger(h.epic) &&
-      (h.art === 'einreihen' || h.art === 'aufgeben' || (h.art === 'widerruf' && Number.isInteger(h.nr) && typeof h.seit === 'string' && Boolean(h.text?.trim())) || (h.art === 'einstellen' && typeof h.text === 'string') || ((h.art === 'aufnehmen' || h.art === 'pausieren' || h.art === 'fortsetzen') && h.epic > 0) || (h.art === 'prioritaet' && h.epic > 0 && typeof h.text === 'string') || (h.art === 'merge' && h.epic > 0 && (h.text === null || typeof h.text === 'string')) || (h.art === 'triage' && h.epic === 0) || (h.art === 'triage-antwort' && h.epic > 0 && Number.isInteger(h.nr) && typeof h.seit === 'string' && typeof h.text === 'string') || (h.art === 'triage-widerruf' && h.epic > 0 && typeof h.seit === 'string' && Boolean(h.text?.trim())) || (h.art === 'schnitt-widerruf' && h.epic > 0 && Boolean(h.text?.trim())) || (h.art === 'einspielen' && h.epic === 0) || ((h.art === 'konto_anlegen' || h.art === 'forge_verknuepfen' || h.art === 'projekt_entfernen') && h.epic === 0) || (h.art === 'projekt_hinzufuegen' && h.epic === 0 && typeof h.text === 'string') || ((h.art === 'konto_deaktivieren' || h.art === 'konto_aktivieren' || h.art === 'konto_anmelden') && h.epic > 0) || (h.art === 'erledigt' && h.epic >= 0 && Boolean(h.text?.trim())) || (h.art === 'lern_issue' && h.epic >= 0 && Boolean(h.text?.trim()))),
+      (h.art === 'einreihen' || h.art === 'aufgeben' || (h.art === 'widerruf' && Number.isInteger(h.nr) && typeof h.seit === 'string' && Boolean(h.text?.trim())) || (h.art === 'einstellen' && typeof h.text === 'string') || ((h.art === 'aufnehmen' || h.art === 'pausieren' || h.art === 'fortsetzen') && h.epic > 0) || (h.art === 'prioritaet' && h.epic > 0 && typeof h.text === 'string') || (h.art === 'merge' && h.epic > 0 && (h.text === null || typeof h.text === 'string')) || (h.art === 'triage' && h.epic === 0) || (h.art === 'triage-antwort' && h.epic > 0 && Number.isInteger(h.nr) && typeof h.seit === 'string' && typeof h.text === 'string') || (h.art === 'triage-widerruf' && h.epic > 0 && typeof h.seit === 'string' && Boolean(h.text?.trim())) || (h.art === 'schnitt-widerruf' && h.epic > 0 && Boolean(h.text?.trim())) || (h.art === 'einspielen' && h.epic === 0) || ((h.art === 'konto_anlegen' || h.art === 'forge_verknuepfen' || h.art === 'projekt_entfernen') && h.epic === 0) || (h.art === 'projekt_hinzufuegen' && h.epic === 0 && typeof h.text === 'string') || ((h.art === 'konto_deaktivieren' || h.art === 'konto_aktivieren' || h.art === 'konto_anmelden') && h.epic > 0) || (h.art === 'erledigt' && h.epic >= 0 && Boolean(h.text?.trim())) || (h.art === 'lern_issue' && h.epic >= 0 && Boolean(h.text?.trim())) || (h.art === 'hinweis' && h.epic > 0 && Boolean(h.text?.trim()))),
   );
 }
 
