@@ -17,6 +17,8 @@ def mit_wahl(bericht, annahme=True):
     bericht['bald'] = [*bericht['bald'], WAHL, GRIFF]
     if annahme:
         bericht['baldAntwortAnnahme'] = True
+    else:
+        bericht.pop('baldAntwortAnnahme', None)
     return bericht
 
 
