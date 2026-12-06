@@ -10,7 +10,7 @@ from pydantic import BaseModel, BeforeValidator, Field, ValidationError, model_v
 
 EpicStufe = Literal['wartend', 'laeuft', 'frage', 'pr', 'gemergt', 'nacharbeit', 'fertig', 'rest_offen', 'blockiert', 'abgebrochen']
 # the actions that exclude each other until the driver fetches them: the last one of a group counts (#61)
-HANDLUNG_GRUPPE = {'einreihen': 'halt', 'aufgeben': 'halt', 'pausieren': 'pause', 'fortsetzen': 'pause', 'prioritaet': 'prioritaet', 'aufnehmen': 'aufnehmen', 'widerruf': 'widerruf', 'einstellen': 'einstellen', 'merge': 'merge', 'triage': 'triage', 'triage-antwort': 'triage-antwort', 'triage-widerruf': 'triage-widerruf', 'schnitt-widerruf': 'schnitt-widerruf', 'einspielen': 'einspielen', 'konto_anlegen': 'konto_anlegen', 'konto_deaktivieren': 'konto_aktiv', 'konto_aktivieren': 'konto_aktiv', 'konto_anmelden': 'konto_anmelden', 'forge_verknuepfen': 'forge_verknuepfen', 'projekt_hinzufuegen': 'projekt_hinzufuegen', 'projekt_entfernen': 'projekt_entfernen', 'erledigt': 'erledigt', 'lern_issue': 'lern_issue', 'hinweis': 'hinweis'}
+HANDLUNG_GRUPPE = {'einreihen': 'halt', 'aufgeben': 'halt', 'pausieren': 'pause', 'fortsetzen': 'pause', 'prioritaet': 'prioritaet', 'aufnehmen': 'aufnehmen', 'widerruf': 'widerruf', 'einstellen': 'einstellen', 'merge': 'merge', 'triage': 'triage', 'triage-antwort': 'triage-antwort', 'triage-widerruf': 'triage-widerruf', 'schnitt-widerruf': 'schnitt-widerruf', 'einspielen': 'einspielen', 'konto_anlegen': 'konto_anlegen', 'konto_deaktivieren': 'konto_aktiv', 'konto_aktivieren': 'konto_aktiv', 'konto_anmelden': 'konto_anmelden', 'forge_verknuepfen': 'forge_verknuepfen', 'projekt_hinzufuegen': 'projekt_hinzufuegen', 'projekt_entfernen': 'projekt_entfernen', 'erledigt': 'erledigt', 'lern_issue': 'lern_issue', 'hinweis': 'hinweis', 'bald-antwort': 'bald-antwort'}
 # #126: the longest folder path of projekt_hinzufuegen (the classic Windows limit)
 PROJEKT_ORDNER_MAX = 260
 # #300: a hint of the person to a mission, as the run gets it
@@ -274,6 +274,13 @@ class Ursache(BaseModel):
     geprueft: str | None = Field(None, max_length=300)
 
 
+class BaldWahl(BaseModel):
+    """#302: the options of a step of the admiral's (letters A, B, … in order), the recommended letters, several allowed."""
+    optionen: list[Option] = Field(min_length=2, max_length=8)
+    empfohlen: list[str] = Field([], max_length=8)
+    mehrfach: bool = False
+
+
 class BaldSchritt(BaseModel):
     """#243: a decision of the admiral that needs a step of the person later ("Dein Schritt bald")."""
     id: str = Field(max_length=100)
@@ -283,6 +290,10 @@ class BaldSchritt(BaseModel):
     zeit: str = Field(max_length=40)
     # #278: what stays after a docking: a step of the PR's section or a hand_paths file (andocken), a failed nach_merge (nach_merge); none: the admiral's
     art: Literal['andocken', 'nach_merge'] | None = None
+    # #302: a step of the admiral's that leaves the person a choice (answered like a question); handgriff: one without ("Erledigt" only);
+    # neither: a step from before #302, the card offers free text and "Erledigt"
+    wahl: BaldWahl | None = None
+    handgriff: bool = False
 
 
 class LernKarte(BaseModel):
@@ -826,6 +837,8 @@ class Bericht(BaseModel):
     lernKarten: list[LernKarte] = Field([], max_length=20)
     # #300: the driver takes the action hinweis; an older one does not
     hinweisAnnahme: bool = False
+    # #302: the driver takes the action bald-antwort (the answer to a step of the admiral's); an older one does not
+    baldAntwortAnnahme: bool = False
 
 
 # ---- Werft (#90, agent-skills/ADR-0005): the report of the Werft of a machine and the actions of the person for it
@@ -1000,14 +1013,14 @@ class Handlung(BaseModel):
     forge: str = Field(max_length=200)
     # the epic; triage-antwort and triage-widerruf: the ticket; schnitt-widerruf: the mission; einstellen, triage and einspielen: 0
     epic: int
-    art: Literal['einreihen', 'aufgeben', 'widerruf', 'einstellen', 'aufnehmen', 'pausieren', 'fortsetzen', 'prioritaet', 'merge', 'triage', 'triage-antwort', 'triage-widerruf', 'schnitt-widerruf', 'einspielen', 'konto_anlegen', 'konto_deaktivieren', 'konto_aktivieren', 'konto_anmelden', 'forge_verknuepfen', 'projekt_hinzufuegen', 'projekt_entfernen', 'erledigt', 'lern_issue', 'hinweis']
+    art: Literal['einreihen', 'aufgeben', 'widerruf', 'einstellen', 'aufnehmen', 'pausieren', 'fortsetzen', 'prioritaet', 'merge', 'triage', 'triage-antwort', 'triage-widerruf', 'schnitt-widerruf', 'einspielen', 'konto_anlegen', 'konto_deaktivieren', 'konto_aktivieren', 'konto_anmelden', 'forge_verknuepfen', 'projekt_hinzufuegen', 'projekt_entfernen', 'erledigt', 'lern_issue', 'hinweis', 'bald-antwort']
     # widerruf: the decision (its nr and zeit); triage-antwort: the question (nr, seit); triage-widerruf: the decision (seit = its zeit)
     nr: int | None = None
     seit: str | None = Field(None, max_length=40)
     # widerruf: the new decision, unchanged to the run; einstellen: {"name", "wert"} as JSON; prioritaet: hoch or normal;
     # merge (#112): automatisch or mensch, None back to the proposal; triage-antwort: {"option", "text"} as JSON;
     # triage-widerruf and schnitt-widerruf: the person's objection; erledigt (#243): the key of the cause, `bald:<id>` or (#282) `lern:<id>`;
-    # lern_issue (#282): the id of the card; hinweis (#300): the hint, as the run gets it
+    # lern_issue (#282): the id of the card; hinweis (#300): the hint, as the run gets it; bald-antwort (#302): {"id", "option", "text"} as JSON
     text: str | None = Field(None, max_length=4000)
 
     @model_validator(mode='after')
@@ -1048,6 +1061,20 @@ class Handlung(BaseModel):
             if self.epic < 1 or not self.text or len(self.text) > HINWEIS_MAX:
                 raise ValueError(f'Hinweis: eine Mission und 1–{HINWEIS_MAX} Zeichen')
             self.nr, self.seit = None, None
+        elif self.art == 'bald-antwort':
+            # #302: the answer to a step of the admiral's: its id, the letters chosen and/or free text; the bridge checks it against the report
+            try:
+                d = json.loads(self.text or '')
+            except ValueError:
+                d = None
+            if not isinstance(d, dict) or not isinstance(d.get('id'), str) or not isinstance(d.get('option'), (str, type(None))) or not isinstance(d.get('text'), (str, type(None))):
+                raise ValueError('Antwort auf einen Schritt: text {"id", "option", "text"}')
+            option = ', '.join(sorted({x.strip().upper() for x in (d.get('option') or '').split(',') if x.strip()})) or None
+            text = (d.get('text') or '').strip() or None
+            if self.epic < 1 or not d['id'] or len(d['id']) > 100 or (option is not None and not re.fullmatch(r'[A-H](, [A-H])*', option)) or not (option or text) or len(text or '') > HINWEIS_MAX:
+                raise ValueError(f'Antwort auf einen Schritt: eine Mission, der Schritt und eine Option oder eigener Text (bis {HINWEIS_MAX} Zeichen)')
+            self.nr, self.seit = None, None
+            self.text = json.dumps({'id': d['id'], 'option': option, 'text': text}, ensure_ascii=False)
         elif self.art == 'triage-widerruf':
             if self.epic < 1 or not self.seit or not self.text:
                 raise ValueError('Widerruf einer Triage-Entscheidung: Ticket, seit (= zeit der Entscheidung) und der Einwand')

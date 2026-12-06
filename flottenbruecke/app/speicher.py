@@ -281,6 +281,11 @@ class Speicher:
             if art == 'hinweis':
                 # #300: every hint is its own, none replaces another
                 alt = None
+            elif art == 'bald-antwort':
+                # #302: one open answer per step: the last one counts until the driver fetches it
+                schritt = json.loads(text)['id']
+                offen = self.db.execute("select * from handlungen where forge = ? and epic = ? and art = 'bald-antwort' and quittiert is null", (forge, epic))
+                alt = next((z for z in offen if json.loads(z['text'])['id'] == schritt), None)
             elif art == 'einstellen':
                 # one open change per setting: the last one counts until the driver fetches it
                 name = json.loads(text)['name']

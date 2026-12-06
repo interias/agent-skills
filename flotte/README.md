@@ -180,7 +180,7 @@ statt eines Aufrufs. Strg+C beendet ihn; offene Nachrichten holt der nächste St
    (`worktree.ps1 -Package hauptprobe -Detach`): Ist die Basis im selben Kontext rot, wartet die Mission in der
    Schlange statt zurück an den Lauf, kein PR auf dieser Basis dockt an (PRs auf einer anderen Basis gehen weiter),
    und er prüft die Basis bei jedem neuen Commit nach, bis sie grün ist. „Erledigt“ auf der Brücke lässt ihn die
-   Ursache nachprüfen. Eine Admiral-Entscheidung, die dich später braucht (`mensch_spaeter`), wird „Dein Schritt bald“; die Stufe des Admiral-Kontos (gelb, rot) kommt
+   Ursache nachprüfen. Eine Admiral-Entscheidung, die dich später braucht (`mensch_spaeter`), wird „Dein Schritt bald“ (mit `mensch_wahl` eine Wahl, die du auf der Brücke beantwortest; die Antwort geht ans Issue und wie ein Hinweis an Lauf und Admiral); die Stufe des Admiral-Kontos (gelb, rot) kommt
    nur bei einem Wechsel ins Logbuch.
 
 **Forge** (#127): Alles, was der Treiber, Triage, Lernen und Messen an der Forge

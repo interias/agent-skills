@@ -247,7 +247,8 @@ Drei Ebenen, sortiert danach, was du tun musst:
    Empfehlung und „Andere Antwort …“, Lage und Begründung zugeklappt. Ein **Schritt nach dem Andocken**
    (#278: Zeile des PR-Abschnitts, Datei aus `hand_paths`, fehlgeschlagenes `nach_merge`) ist eine Karte wie diese:
    gezählt, einmal gepusht, mit „Erledigt“. Gelb danach, nicht gezählt: **Dein Schritt bald** aus einer
-   Entscheidung des Admirals, mit „Erledigt“. Bild:
+   Entscheidung des Admirals, mit „Erledigt“; lässt der Schritt dir eine Wahl (#302), antwortest du dort wie
+   auf eine Frage (Optionen, Empfehlung, Freitext), eine ältere Karte ohne Optionen bekommt ein Freitextfeld. Bild:
    [`doku/braucht-dich-1440.png`](doku/braucht-dich-1440.png), [`doku/braucht-dich-390.png`](doku/braucht-dich-390.png).
 2. **Unterwegs** — Läufe und Andock-Schlange als Karten. Je Lauf ein Lebenszeichen: Puls, „letzter
    Schritt vor N min“ und eine Leiste bis zur Leerlauf-Grenze (gelb ab der Hälfte, rot kurz davor,

@@ -785,6 +785,7 @@
   "forgeStatus": { "art": "github", "forge": "interias/flotte-probe", "angemeldet": true, "konto": "interias", "rechte": "ok", "treiber": true },
   "projektHandlungen": true,
   "hinweisAnnahme": true,
+  "baldAntwortAnnahme": true,
   "klonAngebot": { "gitea": [], "eltern": "~\\git" },
   "adapterLuecken": [],
   "bald": [{"id": "39-1763647200000-0", "epic": 39, "kurz": "#41 dockt erst an, wenn config/flotte.json auf main liegt.", "warum": "Admiral zu Frage 2: Darf #41 vor der Konfigurationsdatei andocken?", "zeit": "2026-11-20T13:40:00Z"}],

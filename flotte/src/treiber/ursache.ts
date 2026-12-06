@@ -45,6 +45,17 @@ export interface BaldSchritt {
   zeit: string;
   /** #278: what stays after a docking: a step of the PR's section or a hand_paths file (andocken), a failed nach_merge (nach_merge); none: the admiral's */
   art?: 'andocken' | 'nach_merge';
+  /** #302: a step of the admiral's that leaves the person a choice; the bridge answers it like a question */
+  wahl?: BaldWahl;
+  /** #302: a step of the admiral's without a choice ("Erledigt" only); a step from before #302 has neither field */
+  handgriff?: true;
+}
+
+/** #302: the options of a step of the admiral's (letters A, B, … in order), the recommended letters, several allowed */
+export interface BaldWahl {
+  optionen: { buchstabe: string; text: string }[];
+  empfohlen: string[];
+  mehrfach: boolean;
 }
 
 export interface Fehler {
