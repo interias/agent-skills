@@ -198,7 +198,7 @@ function ebene1(t) {
   }
   if (box.dataset.sig) { box.innerHTML = ''; delete box.dataset.sig; }
   const html = (x) => (x.art === 'frage' ? frageHtml(x, t) : x.form === 'bald' ? baldHtml(x, t) : x.form === 'lern' ? lernHtml(x, t) : blockadeHtml(x, t));
-  const verdrahten = (el, x) => (x.art === 'frage' ? frageVerdrahten(el, x) : x.form === 'lern' ? lernVerdrahten(el, x) : blockadeVerdrahten(el, x));
+  const verdrahten = (el, x) => (x.art === 'frage' ? frageVerdrahten(el, x) : x.form === 'lern' ? lernVerdrahten(el, x) : x.form === 'bald' && x.antwortBar ? baldVerdrahten(el, x) : blockadeVerdrahten(el, x));
   liste(box, [...t.braucht.map((x) => (x.art === 'schritt' ? { ...x, form: 'bald', art: x.schritt, flip: x.id } : { ...x, form: x.art, flip: x.id })), ...bald.map((x) => ({ ...x, form: 'bald' })), ...lern.map((x) => ({ ...x, form: 'lern' }))], html, verdrahten);
 }
 
@@ -247,6 +247,12 @@ function frageHtml(x, t) {
     const text = [x.antwort.option, x.antwort.text].filter(Boolean).join(' — ');
     return `${vorne}<div class="angekommen"><span>Deine Antwort: <b translate="no">${esc(text)}</b></span><span class="status gut">${uhrzeit(x.antwort.zeit)} · ${st}</span>${aendern ? `<div>${aendern}</div>` : ''}</div>${wortlaut}`;
   }
+  return `${vorne}${wahlHtml(x, e, t, 'den Lauf')}${lage}${wortlaut}`;
+}
+
+// the answer form of a question; #302: also of a step of the admiral's that leaves the person a choice (wen: who gets the
+// free text unchanged, mehr: a further button such as "Erledigt")
+function wahlHtml(x, e, t, wen, mehr = '') {
   const wahl = e.wahl || [];
   const opts = x.optionen.map((o) => {
     const emp = x.empfohlen.includes(o.buchstabe);
@@ -258,9 +264,9 @@ function frageHtml(x, t) {
   const frei = e.frei || !x.optionen.length;
   const zu = t.pin ? '' : ' disabled';
   const empf = !x.empfohlen.length && x.empfehlung ? `<p class="warum"><b>Empfehlung:</b> ${esc(x.empfehlung)}</p>` : '';
-  return `${vorne}${x.mehrfach && x.optionen.length ? '<span class="hinweis">mehrere möglich</span>' : ''}${opts ? `<div class="optionen">${opts}</div>` : ''}${empf}
-${frei ? `<textarea placeholder="${x.optionen.length ? 'Andere Antwort, erreicht den Lauf unverändert (optional)' : 'Deine Antwort, erreicht den Lauf unverändert'}" aria-label="Andere Antwort"${zu}>${esc(e.text || '')}</textarea>` : ''}
-<div class="knoepfe"><button type="button" class="knopf haupt" data-senden${zu}>${esc(sendeText(x, e))}</button>${x.optionen.length && !frei ? `<button type="button" class="knopf zweit" data-frei${zu}>Andere Antwort …</button>` : ''}<span class="status">${t.pin ? '' : `Antworten abgeschaltet: ${huelle.ohnePin(t)}`}</span></div>${lage}${wortlaut}`;
+  return `${x.mehrfach && x.optionen.length ? '<span class="hinweis">mehrere möglich</span>' : ''}${opts ? `<div class="optionen">${opts}</div>` : ''}${empf}
+${frei ? `<textarea placeholder="${x.optionen.length ? `Andere Antwort, erreicht ${wen} unverändert (optional)` : `Deine Antwort, erreicht ${wen} unverändert`}" aria-label="Andere Antwort"${zu}>${esc(e.text || '')}</textarea>` : ''}
+<div class="knoepfe"><button type="button" class="knopf haupt" data-senden${zu}>${esc(sendeText(x, e))}</button>${x.optionen.length && !frei ? `<button type="button" class="knopf zweit" data-frei${zu}>Andere Antwort …</button>` : ''}${mehr}<span class="status">${t.pin ? '' : `Antworten abgeschaltet: ${huelle.ohnePin(t)}`}</span></div>`;
 }
 
 function sendeText(x, e) {
@@ -270,14 +276,15 @@ function sendeText(x, e) {
   return 'Senden';
 }
 
-function frageVerdrahten(el, x) {
+// #302: the same wiring for a step of the admiral's with its own drawing, sending and wiring
+function frageVerdrahten(el, x, o = { zeichne: frageHtml, schicken: antworten, verdrahten: frageVerdrahten }) {
   const e = () => entwurf.get(x.id) || {};
   const neu = (w) => entwurf.set(x.id, { ...e(), ...w });
   const neuZeichnen = () => {
     el.dataset.sig = '';
-    el.innerHTML = frageHtml(x, stand);
+    el.innerHTML = o.zeichne(x, stand);
     el.dataset.sig = el.innerHTML;
-    frageVerdrahten(el, x);
+    o.verdrahten(el, x);
     lebenszeichen();
   };
   falteMerken(el);
@@ -310,25 +317,44 @@ function frageVerdrahten(el, x) {
     neu({ text: feld.value });
     el.querySelector('[data-senden]').textContent = sendeText(x, e());
   });
-  el.querySelector('[data-senden]')?.addEventListener('click', () => antworten(x, el));
+  el.querySelector('[data-senden]')?.addEventListener('click', () => o.schicken(x, el));
+}
+
+// the person's choice on a card: the letters chosen (one tap on the recommendation: nothing chosen and no text sends the
+// recommended letters) and her free text; null with a hint on the card when there is neither
+function gewaehlt(x, el) {
+  const e = entwurf.get(x.id) || {};
+  const frei = (e.text || '').trim();
+  const option = (e.wahl?.length ? e.wahl : frei ? [] : x.empfohlen).join(', ');
+  if (option || frei) return { option: option || null, text: frei || null };
+  const status = el.querySelector('.status');
+  status.className = 'status schlecht';
+  status.textContent = 'Option wählen oder Text schreiben';
+  return null;
 }
 
 async function antworten(x, el) {
-  const e = entwurf.get(x.id) || {};
-  const frei = (e.text || '').trim();
-  // one tap on the recommendation: nothing chosen and no text sends the recommended letters
-  const option = (e.wahl?.length ? e.wahl : frei ? [] : x.empfohlen).join(', ');
-  const status = el.querySelector('.status');
-  if (!option && !frei) {
-    status.className = 'status schlecht';
-    status.textContent = 'Option wählen oder Text schreiben';
-    return;
-  }
-  const r = await senden('/api/antwort', { forge: x.forge, epic: x.epic, nr: x.nr, seit: x.seit, option: option || null, text: frei || null }, el, status);
-  if (r) {
+  const w = gewaehlt(x, el);
+  if (w && (await senden('/api/antwort', { forge: x.forge, epic: x.epic, nr: x.nr, seit: x.seit, ...w }, el, el.querySelector('.status')))) {
     entwurf.delete(x.id);
     await laden();
   }
+}
+
+// #302: the answer to a step of the admiral's: to the issue as the person's decision, to run and admiral at the next turn
+async function baldAntworten(x, el) {
+  const w = gewaehlt(x, el);
+  if (w && (await senden('/api/handlung', { forge: x.forge, epic: x.epic, art: 'bald-antwort', text: JSON.stringify({ id: x.schrittId, ...w }) }, el, el.querySelector('.status')))) {
+    entwurf.delete(x.id);
+    await laden();
+  }
+}
+
+function baldVerdrahten(el, x) {
+  frageVerdrahten(el, x, { zeichne: baldHtml, schicken: baldAntworten, verdrahten: baldVerdrahten });
+  el.querySelector('[data-erledigt]')?.addEventListener('click', async () => {
+    if (await senden('/api/handlung', { forge: x.forge, epic: x.epic, art: 'erledigt', text: x.schluessel }, el, el.querySelector('.status'))) await laden();
+  });
 }
 
 // a fold (<details>) stays open across refreshes of the card
@@ -377,12 +403,19 @@ function ursacheHtml(x, t) {
 }
 
 // #243: a step of the person a decision of the admiral announced; yellow, "Erledigt" takes it away
+// #302: a step that leaves a choice is answered like a question; a step from before #302 gets free text beside „Erledigt“
 // #278: the same card for what stays after a docking (a step of the PR, a file of hand_paths, a failed nach_merge), by its art
 const BALD_ART = { andocken: ['Nach dem Andocken', 'Andocken'], nach_merge: ['nach_merge fehlgeschlagen', 'Andocken'] };
 function baldHtml(x, t) {
   const [pill, von] = BALD_ART[x.art] ?? ['Dein Schritt bald', 'Admiral'];
   const kopfz = `<div class="kopfz"><span class="pill">${esc(pill)}</span>${nrLink(x)}<span class="art">${esc(x.repo)}</span><span class="warte">${von} · ${zeitHtml(x.zeit, 'vor {}')}</span></div>`;
   const wer = `<dl class="zeilen"><dt>Wer</dt><dd><b>Du</b>${x.warum ? ` · ${esc(x.warum)}` : ''}</dd></dl>`;
+  if (x.antwortBar && !x.erledigt) {
+    const a = x.antwort;
+    const erledigt = x.optionen.length ? '' : `<button type="button" class="knopf zweit" data-erledigt${t.pin ? '' : ' disabled'}>Erledigt</button>`;
+    const unten = a ? angekommenHtml(a, x, `Deine Antwort: ${[a.option, a.text].filter(Boolean).join(' — ')}`) : wahlHtml(x, entwurf.get(x.id) || {}, t, 'Lauf und Admiral', erledigt);
+    return `${kopfz}<p class="was">${esc(x.kurz)}</p>${wer}${unten}`;
+  }
   const unten = x.erledigt ? angekommenHtml(x.erledigt, x, 'Erledigt') : `<div class="knoepfe"><button type="button" class="knopf zweit" data-erledigt${t.pin ? '' : ' disabled'}>Erledigt</button><span class="status"></span></div>`;
   return `${kopfz}<p class="was">${esc(x.kurz)}</p>${wer}${unten}`;
 }

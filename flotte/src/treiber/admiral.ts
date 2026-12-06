@@ -3,6 +3,7 @@
 // of flotte/references/entscheidungsrecht.md, cut to what it needs to judge.
 
 import type { FrageBlock } from '../werkzeuge/bloecke.ts';
+import type { BaldWahl } from './ursache.ts';
 
 export interface AdmiralAntwort {
   nr: number;
@@ -17,6 +18,8 @@ export interface AdmiralAntwort {
   umkehrbar?: boolean;
   /** #243: a decided answer that needs a step of the person later, in one sentence ("Dein Schritt bald") */
   mensch_spaeter?: string;
+  /** #302: the step leaves the person a choice: its options (letters A, B, … in order), the recommended letters, several allowed */
+  mensch_wahl?: BaldWahl;
 }
 
 /** The answer schema of one block: nr can only be a number of its questions (acceptance finding 1). */
@@ -43,6 +46,11 @@ export const SCHEMA = {
           marke: { type: 'string' },
           umkehrbar: { type: 'boolean' },
           mensch_spaeter: { type: 'string' },
+          mensch_wahl: {
+            type: 'object',
+            properties: { optionen: { type: 'array', items: { type: 'string' } }, empfehlung: { type: 'string' }, mehrfach: { type: 'boolean' } },
+            required: ['optionen'],
+          },
         },
         required: ['nr', 'antwort', 'herkunft', 'grund', 'beim_menschen', 'einflussreich'],
       },
@@ -143,7 +151,7 @@ einflussreich ist eine Entscheidung, die von der Empfehlung des Laufs abweicht o
 
 antwort ist der Buchstabe einer Option oder ein eigener Text, so genau, dass der Lauf nicht nachfragen muss. Liegt die Frage beim Menschen, ist antwort deine Empfehlung an ihn. Dann nennt marke den Grund in ein, zwei Wörtern (etwa „nach außen", „Geld", „Produktivdaten", „Zugang", „Kundentext", „Architektur"), und umkehrbar sagt, ob sich seine Antwort bis zum Andocken des Missions-PRs noch ändern lässt.
 
-Entscheidest du selbst, aber die Mission kommt erst weiter, wenn der Mensch später etwas tut, das nur er kann (etwa eine Datei auf main bringen, die nur bei ihm liegt), nennt mensch_spaeter diesen Schritt in einem Satz von höchstens 90 Zeichen. Sonst fehlt das Feld: Kann die Mission ohne den Schritt andocken, ist er ein offener Punkt im Pull Request; wartet sie auf ein Ticket, steht er dort.`;
+Entscheidest du selbst, aber die Mission kommt erst weiter, wenn der Mensch später etwas tut, das nur er kann (etwa eine Datei auf main bringen, die nur bei ihm liegt), nennt mensch_spaeter diesen Schritt in einem Satz von höchstens 90 Zeichen. Sonst fehlt das Feld: Kann die Mission ohne den Schritt andocken, ist er ein offener Punkt im Pull Request; wartet sie auf ein Ticket, steht er dort. Lässt dieser Schritt dem Menschen eine Wahl (etwa am Missions-PR zwischen Wegen wählen), nennt mensch_wahl sie: optionen die Wahlen als kurze Sätze in fester Reihenfolge (die erste ist A, die zweite B …), empfehlung die Buchstaben deiner Empfehlung, mehrfach true, wenn er mehrere nehmen darf. Ist der Schritt ein reiner Handgriff ohne Wahl, fehlt mensch_wahl.`;
 
 export function admiralAuftrag(block: FrageBlock, kontext: string): string {
   const fragen = block.fragen
@@ -205,7 +213,18 @@ export function antwortenAus(strukturiert: unknown, block: FrageBlock): AdmiralA
       einflussreich: a.einflussreich !== false,
       ...(typeof a.marke === 'string' && a.marke.trim() ? { marke: a.marke.trim().slice(0, 60) } : {}),
       ...(typeof a.umkehrbar === 'boolean' ? { umkehrbar: a.umkehrbar } : {}),
-      ...(typeof a.mensch_spaeter === 'string' && a.mensch_spaeter.trim() ? { mensch_spaeter: a.mensch_spaeter.trim().slice(0, 300) } : {}),
+      ...(typeof a.mensch_spaeter === 'string' && a.mensch_spaeter.trim() ? { mensch_spaeter: a.mensch_spaeter.trim().slice(0, 300), ...wahlAus(a.mensch_wahl) } : {}),
     };
   });
+}
+
+/** #302: the choice of a step as the bridge shows it; fewer than two usable options are no choice (a plain step). */
+export function wahlAus(roh: unknown): { mensch_wahl?: BaldWahl } {
+  const w = roh as { optionen?: unknown; empfehlung?: unknown; mehrfach?: unknown } | null;
+  const texte = Array.isArray(w?.optionen) ? w.optionen.filter((o): o is string => typeof o === 'string' && Boolean(o.trim())).slice(0, 8) : [];
+  if (texte.length < 2) return {};
+  const optionen = texte.map((t, i) => ({ buchstabe: String.fromCharCode(65 + i), text: t.trim().slice(0, 200) }));
+  const mehrfach = w?.mehrfach === true;
+  const empfohlen = [...new Set(String(w?.empfehlung ?? '').toUpperCase().match(/\b[A-H]\b/g) ?? [])].filter((b) => optionen.some((o) => o.buchstabe === b)).sort();
+  return { mensch_wahl: { optionen, empfohlen: mehrfach ? empfohlen : empfohlen.slice(0, 1), mehrfach } };
 }

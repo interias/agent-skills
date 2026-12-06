@@ -343,6 +343,8 @@ def tafel(projekte: list[dict], stufen_seit: dict, antworten: list[dict], jetzt:
                 offen_h[(h['epic'], HANDLUNG_GRUPPE[h['art']], h['nr'], h['seit'])] = h
         # #243: "Erledigt" on its way, by the key of its cause or step
         offen_erl = {h['text']: h for h in handlungen if h['forge'] == forge and not h['quittiert'] and h['art'] == 'erledigt'}
+        # #302: the answer to a step of the admiral's on its way, by the id of its step
+        offen_ba = {json.loads(h['text'])['id']: h for h in handlungen if h['forge'] == forge and not h['quittiert'] and h['art'] == 'bald-antwort'}
         # #282: "Issue anlegen" on its way, by the id of its card
         offen_lern = {h['text']: h for h in handlungen if h['forge'] == forge and not h['quittiert'] and h['art'] == 'lern_issue'}
         # #300: the hints on their way, each its own, in the order sent
@@ -570,6 +572,11 @@ def tafel(projekte: list[dict], stufen_seit: dict, antworten: list[dict], jetzt:
         for s in b.get('bald', []):
             karte_bald = {'forge': forge, 'repo': kurz, 'id': f"bald:{forge}#{s['id']}", 'schluessel': f"bald:{s['id']}", 'epic': s['epic'], 'titel': epics.get(s['epic'], {}).get('titel', ''), 'issueUrl': f"{url}/issues/{s['epic']}" if url else None, 'kurz': s['kurz'], 'warum': s.get('warum', ''), 'zeit': s['zeit'], 'art': s.get('art'), 'aktiv': aktiv, 'erledigt': _handlung(offen_erl.get(f"bald:{s['id']}"))}
             if not s.get('art'):
+                # #302: a driver that takes the answer: a choice as options with free text, a step from before #302 free text, a plain step "Erledigt" only
+                wahl = s.get('wahl') or {}
+                ba = offen_ba.get(s['id'])
+                karte_bald |= {'schrittId': s['id'], 'antwortBar': bool(b.get('baldAntwortAnnahme')) and not s.get('handgriff'), 'optionen': wahl.get('optionen', []), 'empfohlen': wahl.get('empfohlen', []), 'mehrfach': bool(wahl.get('mehrfach')),
+                               'antwort': {**_handlung(ba), **{k: json.loads(ba['text'])[k] for k in ('option', 'text')}} if ba else None}
                 bald.append(karte_bald)
                 continue
             # #278: what stays after a docking (a step of the PR, a hand_paths file, a failed nach_merge) waits for the person: a card of Braucht dich, counted and pushed

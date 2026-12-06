@@ -449,6 +449,17 @@ def erzeuge(e: Einstellung | None = None) -> FastAPI:
                     raise HTTPException(404, 'Diesen Schritt meldet der Treiber nicht mehr.')
             elif ep is None or (ep.get('ursache') or {}).get('schluessel') != h.text:
                 raise HTTPException(409, 'Die Ursache besteht nicht mehr.')
+        elif h.art == 'bald-antwort':
+            # #302: a step of the admiral's still in the report, to a driver that takes the answer; letters only of its options
+            if not b.get('baldAntwortAnnahme'):
+                raise HTTPException(409, 'Dieser Treiber nimmt keine Antwort auf einen Schritt an (älterer Stand).')
+            d = json.loads(h.text)
+            schritt = next((x for x in b.get('bald', []) if x['id'] == d['id'] and x['epic'] == h.epic and not x.get('art')), None)
+            if schritt is None:
+                raise HTTPException(404, 'Diesen Schritt meldet der Treiber nicht mehr.')
+            wahl = schritt.get('wahl') or {}
+            if d['option'] and (any(x not in [o['buchstabe'] for o in wahl.get('optionen', [])] for x in d['option'].split(', ')) or (',' in d['option'] and not wahl.get('mehrfach'))):
+                raise HTTPException(422, 'Diese Wahl bietet der Schritt nicht an.')
         elif h.art == 'aufnehmen':
             # the driver checks ready_label and epic_label against the forge again
             if h.epic not in [f['nr'] for f in b.get('freigegeben', [])]:

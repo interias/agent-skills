@@ -36,7 +36,7 @@ import { antwortZeile, type Bericht, ursacheFuerBericht, type BerichtKontoMissio
 import { liesPrototypen, prototypenStand } from './holodeck.ts';
 import { gateStand, missionsWorktrees } from './pruefprotokolle.ts';
 import { type Lage, lageArt, lageVon } from './lage.ts';
-import { type BaldSchritt, einordnen, fehlerAus, kommentarText, konfliktSelbst, kurzzeile, mainRot, type Ursache, ZUSAMMENFASSUNG_SCHEMA, zusammenfassung, zusammenfassungsAuftrag } from './ursache.ts';
+import { type BaldSchritt, type BaldWahl, einordnen, fehlerAus, kommentarText, konfliktSelbst, kurzzeile, mainRot, type Ursache, ZUSAMMENFASSUNG_SCHEMA, zusammenfassung, zusammenfassungsAuftrag } from './ursache.ts';
 import { fragenUndEntscheidungen, type Klartext, klartextAus, kuerzePfade, maskiere, Verlaufleser } from './verlauf.ts';
 import { liesSitzungen, SITZUNGEN_MS, type BerichtSitzung } from './sitzungen.ts';
 import { anteilWoche, auswerten, Fundstellen, imFenster, Kontoverbrauch, logbuchZeile, prBodyMitVerbrauch, prZeile, type Verbrauchsstand, warnungen, WOCHE, wochenRate, Zaehler } from './missionsverbrauch.ts';
@@ -1941,9 +1941,11 @@ class Treiber {
         zeilen.push(`${a.nr}. ${nurBuchstaben(a.antwort) ? a.antwort.trim() : `Antwort: ${a.antwort}`} — Herkunft: ${a.herkunft}`);
         this.z.entscheidungen.push({ epic: nr, nr: a.nr, frage: f.frage, antwort: a.antwort, herkunft: a.herkunft, einflussreich: a.einflussreich, zeit, grund: a.grund, von: f.empfehlung && f.empfehlung === a.antwort ? 'lauf' : 'admiral' });
         const text = `**Entschieden von der Flotte (Admiral ${this.e.admiralName})** — ${f.frage}\nEntscheidung: ${a.antwort}\nHerkunft: ${a.herkunft}\nGrund: ${a.grund}\nVerworfen: ${f.empfehlung && f.empfehlung !== a.antwort ? `Empfehlung des Laufs ${f.empfehlung}` : '—'}\nWiderrufen: Kommentar hier; der Lauf setzt es als nächstes Paket oder in der Nacharbeit um.`;
+        const w = a.mensch_wahl;
+        const wahl = w ? `\nOptionen: ${w.optionen.map((o) => `${o.buchstabe}) ${o.text}`).join(' ')}${w.empfohlen.length ? ` (Empfehlung: ${w.empfohlen.join(', ')})` : ''}\nIn der Brücke antworten.` : '';
         kommentar(this.forge, nr, a.mensch_spaeter ? `${text}
-Dein Schritt bald: ${a.mensch_spaeter}` : text);
-        if (a.mensch_spaeter) this.baldMerken(nr, a.mensch_spaeter, `Admiral zu Frage ${a.nr}: ${f.kurz ?? f.frage}`, zeit);
+Dein Schritt bald: ${a.mensch_spaeter}${wahl}` : text);
+        if (a.mensch_spaeter) this.baldMerken(nr, a.mensch_spaeter, `Admiral zu Frage ${a.nr}: ${f.kurz ?? f.frage}`, zeit, w);
         if (a.einflussreich && this.z.logbuch) kommentar(this.forge, this.z.logbuch, `**Protokoll Flotte (Admiral ${this.e.admiralName})** — Mission #${nr}, ${zeit.slice(0, 10)}\nFrage: ${f.frage}\nLage: ${f.lage}\nOptionen: ${f.optionen.map((o) => `${o.buchstabe}) ${o.text}`).join(' ')} (Empfehlung des Laufs: ${f.empfehlung ?? '—'})\nEntscheidung: ${a.antwort}\nWarum: ${a.grund}\nHerkunft: ${a.herkunft}`);
         this.ereignis(nr, `✔ Frage ${a.nr}: ${a.antwort} — ${a.herkunft}`);
         continue;
@@ -1979,14 +1981,42 @@ Dein Schritt bald: ${a.mensch_spaeter}` : text);
   }
 
   /** #243: a decision of the admiral needs a step of the person later: a yellow card "Dein Schritt bald" until she says done */
-  baldMerken(nr: number, schritt: string, warum: string, zeit: string): void {
+  baldMerken(nr: number, schritt: string, warum: string, zeit: string, wahl?: BaldWahl): void {
     // the short line never runs past 90 characters: a longer step goes whole into warum
     const voll = ohnePfade(schritt);
     const kurz = kurzzeile([voll, `Ein Schritt von dir zu #${nr} steht bald an`]);
     const grund = kurz.length < voll.length ? `${voll} (${ohnePfade(warum)})` : ohnePfade(warum);
-    this.z.bald = [...(this.z.bald ?? []), { id: `${nr}-${Date.parse(zeit)}-${(this.z.bald ?? []).length}`, epic: nr, kurz, warum: grund.slice(0, 300), zeit }];
+    this.z.bald = [...(this.z.bald ?? []), { id: `${nr}-${Date.parse(zeit)}-${(this.z.bald ?? []).length}`, epic: nr, kurz, warum: grund.slice(0, 300), zeit, ...(wahl ? { wahl } : { handgriff: true as const }) }];
     this.geaendert = true;
     this.ereignis(nr, `Dein Schritt bald: ${kurz}`);
+  }
+
+  /**
+   * #302: the person's answer to a step of the admiral's ("Dein Schritt bald") that leaves her a choice: on the issue as her
+   * decision, to run and admiral on the way of a hint (#300: at the run's next turn, at the admiral's next call), the card
+   * goes. A mission no longer in work gets the comment only.
+   */
+  baldAntwort(h: BrueckenHandlung): void {
+    let d: { id?: unknown; option?: unknown; text?: unknown } = {};
+    try {
+      d = JSON.parse(h.text ?? '');
+    } catch {}
+    const b = (this.z.bald ?? []).find((x) => x.id === d.id && x.epic === h.epic && !x.art);
+    if (!b) return this.ereignis(h.epic || null, 'Antwort über die Brücke: dieser Schritt steht nicht mehr an');
+    const buchstaben = typeof d.option === 'string' ? d.option.split(',').map((x) => x.trim()) : [];
+    const gewaehlt = (b.wahl?.optionen ?? []).filter((o) => buchstaben.includes(o.buchstabe)).map((o) => `${o.buchstabe}) ${o.text}`);
+    const frei = typeof d.text === 'string' ? d.text.trim().slice(0, 2000) : '';
+    const antwort = [...gewaehlt, frei].filter(Boolean).join(' — ');
+    if (!antwort) return this.ereignis(b.epic, 'Antwort über die Brücke ohne Wahl und ohne Text: nichts zu tun');
+    const nr = b.epic;
+    const ep = this.epic(nr);
+    const imWerk = Boolean(ep && this.e.epics.includes(nr) && !['gemergt', 'fertig', 'rest_offen'].includes(ep.stufe) && !ep.aufgegebenAm);
+    if (ep && imWerk) ep.hinweise = [...(ep.hinweise ?? []), { text: `Entscheidung des Menschen zu „${b.kurz}“: ${antwort}`, zeit: new Date(this.w.jetzt()).toISOString(), lauf: null, admiral: null }];
+    const weiter = imWerk ? 'Der Treiber gibt sie unverändert an Lauf und Admiral, mit dem nächsten Zug.' : 'Die Mission ist nicht mehr in Arbeit; die Entscheidung steht nur hier.';
+    kommentar(this.forge, nr, `**Entscheidung des Menschen (${new Date(this.w.jetzt()).toISOString().slice(0, 10)})** — ${b.kurz}\nAntwort: ${antwort}\n${weiter}\nHerkunft: ${HERKUNFT_BRUECKE}`);
+    this.z.bald = this.z.bald!.filter((x) => x !== b);
+    this.geaendert = true;
+    this.ereignis(nr, `Dein Schritt bald beantwortet (über die Brücke): ${b.kurz} — ${antwort.slice(0, 120)}`);
   }
 
   /** Answers of the person: `flotte antworten` appends them to antworten.jsonl (no lock needed). */
@@ -2138,6 +2168,7 @@ Dein Schritt bald: ${a.mensch_spaeter}` : text);
     if (h.art === 'triage-widerruf') return this.triageWiderrufen(h);
     if (h.art === 'schnitt-widerruf') return this.schnittWiderrufen(h);
     if (h.art === 'erledigt') return this.erledigt(h);
+    if (h.art === 'bald-antwort') return this.baldAntwort(h);
     if (h.art === 'lern_issue') return this.lernIssueAnlegen(h);
     if (!ep) return this.ereignis(h.epic, `Handlung ${h.art} über die Brücke: Mission gehört nicht zu diesem Einsatz`);
     if (h.art === 'hinweis') return this.hinweis(h, ep);
@@ -3945,6 +3976,8 @@ Dein Schritt bald: ${a.mensch_spaeter}` : text);
       forgeStatus: this.forgeStand,
       projektHandlungen: true,
       hinweisAnnahme: true,
+      // #302: the driver takes bald-antwort (the answer to a step of the admiral's that leaves the person a choice)
+      baldAntwortAnnahme: true,
       klonAngebot: this.klonAngebot(),
       adapterLuecken: this.adapterLuecken(),
       konten: this.alleKonten()

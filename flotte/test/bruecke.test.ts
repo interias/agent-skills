@@ -17,6 +17,7 @@ import { flotteDir, leer, lebt, neuesEpic, schreibe as schreibeZustand, startZei
 import { liesMessungen } from '../src/werkzeuge/prognose.ts';
 import { spawn } from 'node:child_process';
 import { antwortenAusJson, antwortZeile, type Bericht, type BrueckenAntwort, type BrueckenHandlung, handlungenAusJson } from '../src/treiber/bruecke.ts';
+import { wahlAus } from '../src/treiber/admiral.ts';
 import { admiral, aufbau, drehbuch, ende, frage, gateGefahren, lauf, quelleMitOrigin } from './flotte-welt.ts';
 import { regelnAus } from '../src/befehle/auftrag.ts';
 import type { TicketErgebnis, triagiere } from '../src/befehle/triage.ts';
@@ -3203,6 +3204,74 @@ describe('Hinweis des Menschen an eine Mission (#300)', () => {
       expect(z.epics['3'].hinweise ?? []).toEqual([]);
       expect(t.p.kommentare.some((k) => k.text.startsWith('**Hinweis des Menschen'))).toBe(false);
       expect(b.hQuittungen.length).toBeGreaterThan(0);
+    } finally {
+      await b.zu();
+    }
+  }, T);
+});
+
+describe('Dein Schritt bald mit einer Wahl, beantwortet über die Brücke (#302)', () => {
+  const SCHRITT = 'Am Missions-PR wählen, wie „Kopf zuerst“ geschnitten wird.';
+  const WAHL = { optionen: ['Kopf zuerst, Rest danach', 'alles in einem PR', 'Kopf weglassen'], empfehlung: 'A', mehrfach: false };
+  const mitWahl = (x: Bericht) => x.bald.find((s) => s.epic === 3 && s.wahl);
+
+  it('the admiral\'s choice becomes letters; fewer than two options are a plain step; recommended letters only of the options', () => {
+    expect(wahlAus(WAHL)).toEqual({ mensch_wahl: { optionen: [{ buchstabe: 'A', text: 'Kopf zuerst, Rest danach' }, { buchstabe: 'B', text: 'alles in einem PR' }, { buchstabe: 'C', text: 'Kopf weglassen' }], empfohlen: ['A'], mehrfach: false } });
+    expect(wahlAus({ optionen: ['nur eine'] })).toEqual({});
+    expect(wahlAus(undefined)).toEqual({});
+    expect(wahlAus({ optionen: ['x', 'y', ' '], empfehlung: 'B, D, A', mehrfach: true }).mensch_wahl).toMatchObject({ empfohlen: ['A', 'B'], mehrfach: true });
+  });
+
+  it('takes bald-antwort from the bridge only with a mission and a text', () => {
+    expect(handlungenAusJson([{ id: 1, epic: 3, art: 'bald-antwort', nr: null, seit: null, text: '{"id":"x"}', zeit: 'z', herkunft: 'h' }, { id: 2, epic: 0, art: 'bald-antwort', text: '{}' }]).map((h) => h.id)).toEqual([1]);
+  });
+
+  it.each([
+    ['an option', { option: 'B', text: null }, 'Antwort: B) alles in einem PR'],
+    ['free text', { option: null, text: 'Erst den Kopf, den Rest mit #12' }, 'Antwort: Erst den Kopf, den Rest mit #12'],
+  ])('answered with %s: on the issue as the decision, to the admiral and the run at the next turn, the card goes', async (_fall, antwort, zeile) => {
+    const b = await attrappe(() => null, { handlung: (x) => (mitWahl(x) && x.epics.find((e) => e.nr === 3)?.stufe === 'laeuft' ? { epic: 3, art: 'bald-antwort', text: JSON.stringify({ id: mitWahl(x)!.id, ...antwort }) } : null) });
+    try {
+      const t = aufbau();
+      const buch = drehbuch([
+        lauf(3, [{ text: frage(3, 'tor', [{ betrifft: 'Lauf' }]) }]),
+        admiral(3, [{ nr: 1, antwort: 'A', beim_menschen: false, mensch_spaeter: SCHRITT, mensch_wahl: WAHL }]),
+        lauf(3, [{ warte: 800 }, { text: frage(3, 'paket', [{ betrifft: 'Lauf' }]) }]),
+        admiral(3, [{ nr: 1, antwort: 'A', beim_menschen: false }]),
+        lauf(3, [{ text: ende(3, 13) }]),
+      ]);
+      const z = await fahre(t.einstellung(buch, [3], { bruecke: b.url }), t.welt);
+      // the step as the bridge gets it, and the options on the decision's comment
+      expect(mitWahl(b.berichte.find(mitWahl)!)!.wahl).toEqual({ optionen: [{ buchstabe: 'A', text: 'Kopf zuerst, Rest danach' }, { buchstabe: 'B', text: 'alles in einem PR' }, { buchstabe: 'C', text: 'Kopf weglassen' }], empfohlen: ['A'], mehrfach: false });
+      expect(b.berichte.every((x) => x.baldAntwortAnnahme === true)).toBe(true);
+      expect(t.p.kommentare.some((k) => k.nr === 3 && k.text.includes(`Dein Schritt bald: ${SCHRITT}\nOptionen: A) Kopf zuerst, Rest danach B) alles in einem PR C) Kopf weglassen (Empfehlung: A)\nIn der Brücke antworten.`))).toBe(true);
+      const k = t.p.kommentare.filter((x) => x.nr === 3 && x.text.startsWith('**Entscheidung des Menschen ('));
+      expect(k).toHaveLength(1);
+      expect(k[0].text).toContain(`— ${SCHRITT}\n${zeile}\n`);
+      expect(k[0].text).toMatch(/Herkunft: Mensch über die Brücke$/);
+      const hinweis = `Entscheidung des Menschen zu „${SCHRITT}“: ${zeile.slice('Antwort: '.length)}`;
+      const gesehen = buch.gesehen();
+      expect(gesehen.filter((g) => g.eingabe.startsWith('FLOTTE-ADMIRAL'))[1].eingabe).toContain(`Hinweise des Menschen zu dieser Mission (über die Brücke):\n- ${hinweis}`);
+      const laeufe = gesehen.filter((g) => /^Flotte, Mission #3\b/.test(g.eingabe));
+      expect(laeufe).toHaveLength(3);
+      expect(laeufe[2].eingabe).toContain(`Hinweis des Menschen (über die Brücke, unverändert):\n- ${hinweis}`);
+      expect(z.bald).toEqual([]);
+      expect(z.ereignisse.some((e) => e.epic === 3 && e.text.startsWith(`Dein Schritt bald beantwortet (über die Brücke): ${SCHRITT}`))).toBe(true);
+    } finally {
+      await b.zu();
+    }
+  }, T);
+
+  it('a step without a choice stays a plain step: marked handgriff, no options on the comment', async () => {
+    const b = await attrappe(() => null);
+    try {
+      const t = aufbau();
+      const buch = drehbuch([lauf(3, [{ text: frage(3, 'tor', [{ betrifft: 'Lauf' }]) }]), admiral(3, [{ nr: 1, antwort: 'A', beim_menschen: false, mensch_spaeter: 'ADR-0013 auf main bringen.', mensch_wahl: { optionen: ['nur eine'] } }]), lauf(3, [{ warte: 400 }, { text: 'weiter' }])]);
+      await fahre(t.einstellung(buch, [3], { bruecke: b.url, maxDauerMs: 3000 }), t.welt);
+      const s = b.berichte.flatMap((x) => x.bald).find((x) => x.epic === 3)!;
+      expect(s).toMatchObject({ kurz: 'ADR-0013 auf main bringen.', handgriff: true });
+      expect(s.wahl).toBeUndefined();
+      expect(t.p.kommentare.some((k) => k.text.includes('Dein Schritt bald: ADR-0013 auf main bringen.') && !k.text.includes('Optionen:'))).toBe(true);
     } finally {
       await b.zu();
     }
