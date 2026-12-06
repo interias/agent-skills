@@ -435,3 +435,12 @@ dialog p { font: 14px/1.45 var(--lesen); }
   *, *::before, *::after { animation: none !important; transition: none !important; }
   .laufband-spur { padding-left: 10px; }
 }
+
+/* #304: a PR waiting to dock: summary, PR link, "Andocken"; the halt of the queue after a red night run */
+.ak, .ak-halt { display: grid; gap: 6px; margin-top: 8px; }
+.ak-zeilen dd.gut { color: var(--gruen); }
+.ak-zeilen dd.rot { color: var(--rot); }
+.ak-offen { white-space: pre-wrap; }
+.ak-pr { margin: 0; font: 13px/1.4 var(--lesen); }
+.ak-halt { border-left: 3px solid var(--rot); padding-left: 8px; font: 13px/1.4 var(--lesen); overflow-wrap: anywhere; }
+.ak-halt p { margin: 0; }

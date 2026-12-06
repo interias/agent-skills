@@ -32,7 +32,7 @@ import { adapterText, fehlerText, type ForgeZugriff, forgeRepoFuer, type Issue, 
 import { githubZugriff } from '../forge/github.ts';
 import { type AndockMessung, blockAus, blockEinsetzen, cacheAnteil, gateForm, gateLaeufe, gateLaeufeImLog, gleich, kontexteAus } from './gate.ts';
 import { cacheQuote, gewichtet, type Tokens } from '../tokens.ts';
-import { antwortZeile, type Bericht, ursacheFuerBericht, type BerichtKontoMission, type BerichtVerbrauch, type BerichtPaket, type BerichtSchnittplan, type BerichtTriage, type BerichtTriageAbschluss, type BerichtTriageEntscheidung, Bruecke, type BrueckenHandlung, ENTSCHEIDUNGEN_MAX, entscheidungFuerBericht, HERKUNFT_BRUECKE, HERKUNFT_FLOTTE, rechnerName } from './bruecke.ts';
+import { antwortZeile, type Bericht, ursacheFuerBericht, type BerichtKontoMission, type BerichtVerbrauch, type BerichtPaket, type BerichtSchnittplan, type BerichtTriage, type BerichtTriageAbschluss, type BerichtTriageEntscheidung, Bruecke, type BrueckenHandlung, type AndockBereit, ENTSCHEIDUNGEN_MAX, entscheidungFuerBericht, HERKUNFT_BRUECKE, HERKUNFT_FLOTTE, rechnerName } from './bruecke.ts';
 import { liesPrototypen, prototypenStand } from './holodeck.ts';
 import { gateStand, missionsWorktrees } from './pruefprotokolle.ts';
 import { type Lage, lageArt, lageVon } from './lage.ts';
@@ -47,7 +47,7 @@ import { EINGESPIELT, type Eingespielt, einspielen, liesStand, type MainStand, m
 import { stufeWechseln, wechselPruefen } from './stufenwechsel.ts';
 import { ableiten, type AgentEintrag, aufrufeOhnePaket, belegt, eintraegeAus, fuegeAn, gateLauf, kinderAusBetreff, specAusBetreff } from '../werkzeuge/detail.ts';
 import { getroffen, liesMessungen, type Messung, paketeAusLogs, prognoseBacklog, prognoseEpic, schreibeMessung, type Spanne, stand as prognoseStand } from '../werkzeuge/prognose.ts';
-import { FREIGEBEN, haltKurz, liesHalt, liesNachtlauf, type NachtErgebnis, ohnePfade, type SchlangeHalt } from '../befehle/nachtlauf.ts';
+import { FREIGEBEN, freigebenAusBruecke, haltKurz, liesHalt, liesNachtlauf, type NachtErgebnis, ohnePfade, type SchlangeHalt } from '../befehle/nachtlauf.ts';
 
 export interface Einstellung {
   repo: string;
@@ -362,6 +362,15 @@ export interface FlottenEpic extends EpicZustand {
   gateS?: number;
   /** the last gate run of the driver for this mission: duration, contexts, cache hits (gate_cached) */
   andockpruefung?: AndockMessung | null;
+  /**
+   * #304: the person ordered the docking of this PR on the bridge; it counts for the PR of the FLOTTE-ENDE it was given
+   * at (ende = endeAm then): a new FLOTTE-ENDE (the run changed the PR) needs a new click
+   */
+  menschDockt?: { pr: number; ende: string | null; zeit: string } | null;
+  /** #304: what the last FLOTTE-ENDE leaves open (`### Was das Epic offen lässt`), for the card on the bridge */
+  offenePunkte?: string | null;
+  /** #304: the last gate block of the PR (its description, or the driver's own run) with base and head; null: none readable */
+  andockGate?: { basis: string; head: string | null; gruen: boolean; quelle: 'pr' | 'treiber'; zeit: string | null } | null;
   prognose?: Spanne | null;
   /** #202: spans its next turn was held after the first start: paused by the person, or a brake (account limit, RAM) */
   halte?: { art: 'pause' | 'limit'; von: string; bis: string | null }[];
@@ -2170,8 +2179,10 @@ Dein Schritt bald: ${a.mensch_spaeter}${wahl}` : text);
     if (h.art === 'erledigt') return this.erledigt(h);
     if (h.art === 'bald-antwort') return this.baldAntwort(h);
     if (h.art === 'lern_issue') return this.lernIssueAnlegen(h);
+    if (h.art === 'nachtlauf_freigeben') return this.nachtlaufFreigeben(h, ep);
     if (!ep) return this.ereignis(h.epic, `Handlung ${h.art} über die Brücke: Mission gehört nicht zu diesem Einsatz`);
     if (h.art === 'hinweis') return this.hinweis(h, ep);
+    if (h.art === 'andocken') return this.andockAuftrag(h, ep);
     if (h.art === 'widerruf') {
       const d = this.z.entscheidungen.find((x) => x.epic === h.epic && x.nr === h.nr && x.zeit === h.seit);
       if (!d) return this.ereignis(h.epic, `Widerruf über die Brücke zu Frage ${h.nr}: keine solche Entscheidung`);
@@ -2673,6 +2684,63 @@ Dein Schritt bald: ${a.mensch_spaeter}${wahl}` : text);
             : 'geht mit dem nächsten Zug mit';
     kommentar(this.forge, nr, `**Hinweis des Menschen (${HERKUNFT_BRUECKE})**\n\n${text}\n\nDer Treiber gibt ihn unverändert an den Lauf: ${lage}.\nHerkunft: ${HERKUNFT_BRUECKE}`);
     this.imLogbuch(nr, `Hinweis vom Menschen: ${text.slice(0, 120)} — ${lage}`);
+  }
+
+  /**
+   * #304: why the driver would not dock this mission's PR on the person's click now; null: it takes the order. merge.ps1
+   * refuses under merge: mensch in the adapter, so the bridge offers no button there (a person docks at the machine).
+   */
+  andockSperre(ep: FlottenEpic): string | null {
+    if (!this.e.epics.includes(ep.nr)) return 'Mission ist nicht im Einsatz';
+    if (ep.stufe !== 'pr' || !ep.pr) return `Mission ist ${stufeText(ep.stufe)}, kein PR wartet aufs Andocken`;
+    if (this.adapter.merge !== 'nach_gate') return 'der Adapter sagt merge: mensch, merge.ps1 lehnt dann ab; angedockt wird am Rechner';
+    if (this.mergeAlt) return this.mergeAlt;
+    if (this.laufend.has(ep.nr) || ep.auftrag) return 'der Lauf arbeitet noch am PR';
+    if (this.mergesOffen.has(ep.nr)) return 'der PR wird gerade angedockt';
+    return null;
+  }
+
+  /**
+   * #304: the person docks exactly this PR from the bridge. The driver goes its own way for her: into the merge queue,
+   * at its head merge.ps1 with every check (a gate block that fits base and head, else the driver's own gate on the
+   * base pulled in); a red night run or a red base still hold it. The order counts until the next FLOTTE-ENDE.
+   */
+  andockAuftrag(h: BrueckenHandlung, ep: FlottenEpic): void {
+    const nr = ep.nr;
+    const pr = Number(h.text);
+    const amIssue = (text: string) => kommentar(this.forge, nr, `**Andocken (${HERKUNFT_BRUECKE})** — ${text}
+Herkunft: ${HERKUNFT_BRUECKE}`);
+    const sperre = ep.pr && ep.pr !== pr ? `PR #${pr} ist nicht mehr der PR der Mission (jetzt #${ep.pr})` : this.andockSperre(ep);
+    if (sperre) {
+      amIssue(`PR #${pr} nicht angedockt: ${sperre}.`);
+      return this.imLogbuch(nr, `Andocken von PR #${pr} über die Brücke abgelehnt: ${sperre}`);
+    }
+    ep.menschDockt = { pr, ende: ep.endeAm ?? null, zeit: new Date(this.w.jetzt()).toISOString() };
+    ep.prBereitGemeldet = false;
+    this.andockFragenSchliessen(nr, 'überholt: der Mensch dockt über die Brücke an');
+    const halt = this.z.schlangeHalt ? `; die Andock-Schlange hält gerade (${haltKurz(this.z.schlangeHalt)}), angedockt wird nach der Freigabe` : '';
+    amIssue(`Der Mensch dockt PR #${pr} an. Der Treiber geht dafür denselben Weg wie sonst: Andock-Schlange, dann merge.ps1 mit allen Prüfungen (Andockblock passt zu Basis und HEAD, sonst neue Andockprüfung)${halt}.`);
+    this.imLogbuch(nr, `Andocken von PR #${pr} angewiesen, ${HERKUNFT_BRUECKE}${halt}`);
+    this.andocken(ep);
+  }
+
+  /**
+   * #304: `flotte nachtlauf --freigeben` from the bridge: only the halt the card showed (text = its seit). main stays red;
+   * the issue of the halt stays open. The queue docks on in this tick; the card's mission gets the comment.
+   */
+  nachtlaufFreigeben(h: BrueckenHandlung, ep: FlottenEpic | undefined): void {
+    const nr = ep?.nr ?? null;
+    const r = freigebenAusBruecke(this.dir, this.forge, { pid: process.pid, lebt, jetzt: this.w.jetzt }, h.text!.trim(), HERKUNFT_BRUECKE);
+    const amIssue = (text: string) => nr && kommentar(this.forge, nr, `**Nachtlauf freigeben (${HERKUNFT_BRUECKE})** — ${text}
+Herkunft: ${HERKUNFT_BRUECKE}`);
+    if (!r.halt) {
+      amIssue(`Nicht freigegeben: ${r.grund}.`);
+      return this.imLogbuch(nr, `Nachtlauf-Freigabe über die Brücke abgelehnt: ${r.grund}`);
+    }
+    const was = `Andock-Schlange freigegeben (${haltKurz(r.halt)}), ${HERKUNFT_BRUECKE}; main bleibt rot${r.halt.teile.length ? ` (${r.halt.teile.join(', ')})` : ''}${r.halt.issue ? `, Issue #${r.halt.issue} bleibt offen` : ''}`;
+    amIssue(`${was}. Der Treiber dockt wie gewohnt an.`);
+    this.imLogbuch(nr, was);
+    this.schlangeWeiter();
   }
 
   /**
@@ -3963,6 +4031,8 @@ Dein Schritt bald: ${a.mensch_spaeter}${wahl}` : text);
           ursache: ep.ursache ? ursacheFuerBericht(ep.ursache) : null,
           // #300: the last five for the card, "angekommen" until the run got it
           hinweise: (ep.hinweise ?? []).slice(-5).map((x) => ({ text: x.text, zeit: x.zeit, uebergeben: x.lauf })),
+          // #304: the card "Andocken" of a PR waiting to dock
+          ...(ep.stufe === 'pr' && ep.pr ? { andockbereit: this.andockBereit(ep) } : {}),
           ...((v) => (v ? { verbrauch: v } : {}))(this.verbrauchFuerBericht(ep)),
           ...(detail.size && ['laeuft', 'nacharbeit', 'frage'].includes(ep.stufe) ? { plaetze: { belegt: this.laufend.has(ep.nr) ? belegt(detail.values()) : 0, ...(this.adapter ? { von: this.adapter.window } : {}) } } : {}),
         };
@@ -3978,6 +4048,7 @@ Dein Schritt bald: ${a.mensch_spaeter}${wahl}` : text);
       hinweisAnnahme: true,
       // #302: the driver takes bald-antwort (the answer to a step of the admiral's that leaves the person a choice)
       baldAntwortAnnahme: true,
+      andockAnnahme: true,
       klonAngebot: this.klonAngebot(),
       adapterLuecken: this.adapterLuecken(),
       konten: this.alleKonten()
@@ -4045,6 +4116,7 @@ Dein Schritt bald: ${a.mensch_spaeter}${wahl}` : text);
       if (block.mensch) return this.parken(ep, block.mensch);
     }
     const offen = block.offen.trim();
+    ep.offenePunkte = offen.slice(0, 1500) || null;
     if (this.e.nacharbeit && !ep.nacharbeitGemacht && offen && !/^[-–—]?\s*(keine|nichts)?\.?$/i.test(offen)) {
       ep.nacharbeitGemacht = true;
       ep.stufe = 'nacharbeit';
@@ -4066,6 +4138,9 @@ Dein Schritt bald: ${a.mensch_spaeter}${wahl}` : text);
     }
     if (fremd) return this.prFrage(ep, fremd);
     this.ereignis(nr, `FLOTTE-ENDE, PR #${ep.pr}`);
+    // #304: the gate block the run wrote, for the card on the bridge
+    const body = this.prInfo(ep.pr)?.body;
+    ep.andockGate = body ? this.andockGateAus(body) : null;
     ep.endeAm = new Date(this.w.jetzt()).toISOString();
     this.verbrauchZaehlen(ep);
     this.verbrauchInPr(ep);
@@ -4092,9 +4167,42 @@ Dein Schritt bald: ${a.mensch_spaeter}${wahl}` : text);
 
   /** #112: why a person merges this epic by its merge (switch, proposal, project); null when the driver merges */
   menschPrueft(ep: FlottenEpic): string | null {
+    // #304: the person docks this PR on the bridge: the driver docks it for her, the same way as its own
+    if (this.menschDocktAn(ep)) return null;
     const s = this.stellung(ep);
     if (s.stellung === 'automatisch') return null;
     return `${MENSCH_PRUEFT}, ${s.herkunft === 'epic' ? 'Schalter an der Mission' : s.herkunft === 'vorschlag' ? `Vorschlag: ${s.grund}` : 'Einstellung des Projekts'}`;
+  }
+
+  /** #304: the person's order from the bridge holds for this PR and its last FLOTTE-ENDE */
+  menschDocktAn(ep: FlottenEpic): boolean {
+    const m = ep.menschDockt;
+    return Boolean(m && ep.pr === m.pr && (ep.endeAm ?? null) === m.ende);
+  }
+
+  /** #304: the card "Andocken" within the limits of the bridge; the gate block of a PR from before #304 is read once */
+  andockBereit(ep: FlottenEpic): AndockBereit {
+    if (ep.andockGate === undefined) {
+      const body = this.prInfo(ep.pr!)?.body;
+      ep.andockGate = body ? this.andockGateAus(body) : null;
+    }
+    const sha = (c: string | null) => (c && /^[0-9a-f]{7,40}$/.test(c) ? c : null);
+    const g = ep.andockGate;
+    const basis = sha(g?.basis ?? null);
+    const sperre = this.andockSperre(ep);
+    return {
+      bar: !sperre,
+      grund: sperre ? ohnePfade(sperre).slice(0, 300) : null,
+      angewiesen: this.menschDocktAn(ep) ? ep.menschDockt!.zeit : null,
+      offen: ep.offenePunkte ? ohnePfade(ep.offenePunkte).slice(0, 1500) : null,
+      gate: g && basis ? { basis, head: sha(g.head), gruen: g.gruen, quelle: g.quelle, zeit: g.zeit } : null,
+    };
+  }
+
+  /** #304: the last gate block of the PR description with base and head; null without one */
+  andockGateAus(body: string): FlottenEpic['andockGate'] {
+    const l = (gateLaeufe(body, gateForm(this.adapter)) ?? []).filter((x) => !x.teil).pop();
+    return l ? { basis: l.base, head: l.head, gruen: l.gruen, quelle: 'pr', zeit: null } : null;
   }
 
   prInfo(pr: number): PrInfo | null {
@@ -4773,6 +4881,7 @@ Dein Schritt bald: ${a.mensch_spaeter}${wahl}` : text);
     const gruen = Boolean(b?.gruen) && !b?.teil && r.code === 0;
     const messung: AndockMessung = { zeit: new Date(this.w.jetzt()).toISOString(), epic: nr, pr: ep.pr ?? null, dauerS: s, gruen, kontexte: b ? kontexteAus(b.block, form) : [] };
     ep.andockpruefung = messung;
+    ep.andockGate = { basis, head: kopf, gruen, quelle: 'treiber', zeit: messung.zeit };
     this.z.andockpruefungen = [...(this.z.andockpruefungen ?? []), messung].slice(-ANDOCK_MESSUNGEN);
     if (!b) return { art: 'mensch', text: `Die Ausgabe von \`${befehl}\` nennt keine Basis (gate_base); merge.ps1 kann sie nicht prüfen` };
     if (b.teil) return { art: 'mensch', text: `Die Ausgabe von \`${befehl}\` ist ein Teil-Lauf; er zählt nicht, gate_command muss die ganze Andockprüfung fahren` };

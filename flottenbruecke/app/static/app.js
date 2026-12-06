@@ -15,7 +15,7 @@ const WORT = { ok: 'ok', warn: 'warn', hold: 'halt' };
 const PHASE = { implementer: 'Ingenieur', review: 'Erster Offizier', nachbesserung: 'Nachbesserung', merge: 'Andocken', abgebrochen: 'Prüfung abgebrochen' };
 const STUFE = { mechanisch: 'Mechanisch', standard: 'Standard', urteil: 'Urteil', 'urteil-hoch': 'Urteil hoch' };
 const PAKET = { fertig: 'fertig', laeuft: 'läuft', geparkt: 'geparkt (Frage)', blockiert: 'blockiert', zurueckgelassen: 'zurückgelassen', offen: 'offen' };
-const HANDLUNG = { einreihen: 'Neu einreihen', aufgeben: 'Aufgeben', widerruf: 'Widerruf', aufnehmen: 'Aufnehmen', pausieren: 'Pausieren', fortsetzen: 'Fortsetzen', prioritaet: 'Priorität', merge: 'Andocken', hinweis: 'Hinweis' };
+const HANDLUNG = { einreihen: 'Neu einreihen', aufgeben: 'Aufgeben', widerruf: 'Widerruf', aufnehmen: 'Aufnehmen', pausieren: 'Pausieren', fortsetzen: 'Fortsetzen', prioritaet: 'Priorität', merge: 'Andocken', hinweis: 'Hinweis', andocken: 'Andocken', nachtlauf_freigeben: 'Nachtlauf freigeben' };
 // #112: how a mission merges (the key stays merge): the driver after the gate, or a person looks at every PR
 const ANDOCKEN = { automatisch: 'automatisch nach Andockprüfung', mensch: 'Mensch prüft jedes Andocken' };
 const andockenWort = (text) => (text ? ANDOCKEN[text] ?? text : 'zurück zum Vorschlag');
@@ -624,10 +624,64 @@ function paketeVerdrahten(el, x) {
     auf.has(`pakete:${x.id}`) ? auf.delete(`pakete:${x.id}`) : auf.add(`pakete:${x.id}`);
     neu();
   });
+  andockVerdrahten(el, x, neu);
   for (const d of x.entscheidungen ?? []) {
     const wo = () => [...el.querySelectorAll('[data-ent]')].find((li) => li.dataset.ent === d.id);
     if (wo()) widerrufVerdrahten(wo, d, neu);
   }
+}
+
+// #304: a PR waiting to dock: the summary of the last state (opens on a tap), the PR link, "Andocken" for exactly this PR
+// (the driver docks through merge.ps1, the bridge never merges) and, while a red night run holds the queue, its reason with
+// "Nachtlauf freigeben". An older driver sends neither: the card as before
+function andockKarteHtml(x) {
+  const a = x.andockbereit;
+  const h = x.nachtHalt;
+  if (!a && !h) return '';
+  const zu = stand?.pin ? '' : ' disabled';
+  let halt = '';
+  if (h) {
+    const issue = h.issue ? ` · ${x.nachtHaltIssueUrl ? `<a href="${esc(x.nachtHaltIssueUrl)}">Issue #${h.issue}</a>` : `Issue #${h.issue}`}` : '';
+    const teile = h.teile?.length ? `<p class="ak-teile">Rot geworden: ${h.teile.map((t) => `<b>${esc(t)}</b>`).join(', ')}</p>` : '';
+    const unten = x.freigabe ? angekommenHtml(x.freigabe, x, 'Nachtlauf freigeben') : `<div class="knoepfe"><button type="button" class="knopf zweit" data-nacht-frei${zu}>Nachtlauf freigeben</button><span class="status"></span></div>`;
+    halt = `<section class="ak-halt" aria-label="Andock-Schlange hält"><p><b>Andock-Schlange hält</b> · <span>${esc(h.grund)}</span>${h.commit ? ` · ${esc(h.basis || 'main')} @ ${esc(h.commit.slice(0, 7))}` : ''} · ${zeitHtml(h.seit, 'seit {}')}${issue}</p>${teile}${unten}</section>`;
+  }
+  if (!a) return halt;
+  const pakete = x.pakete ?? [];
+  const fertig = pakete.filter((p) => p.stand === 'fertig').length;
+  const g = a.gate;
+  const gate = g ? `${g.gruen ? 'grün' : 'rot'} · Basis ${esc(g.basis.slice(0, 7))} · HEAD ${g.head ? esc(g.head.slice(0, 8)) : '?'} · ${g.quelle === 'treiber' ? 'Lauf des Treibers' : 'aus der PR-Beschreibung'}${g.zeit ? ` · ${esc(uhrzeit(g.zeit))}` : ''}` : 'kein Andockblock gelesen';
+  // one span per piece: each comes by its own second version in Klartext
+  const kurz = [pakete.length ? `${fertig} von ${pakete.length} Paketen abgenommen` : '', g ? `Andockprüfung ${g.gruen ? 'grün' : 'rot'}` : '', a.offen ? 'offene Punkte' : ''].filter(Boolean).map((t) => `<span>${esc(t)}</span>`).join(' · ') || 'Letzter Stand';
+  const k = `andock:${x.id}`;
+  const offen = auf.has(k);
+  const pr = x.prUrl ? `<a href="${esc(x.prUrl)}">PR #${x.pr} in der Forge</a>` : `PR #${x.pr}`;
+  const detail = offen
+    ? `<dl class="zeilen ak-zeilen"><dt>Pakete</dt><dd>${pakete.length ? paketeListe(x) : 'keine gemeldet'}</dd><dt>Abnahme</dt><dd>${pakete.length ? `${fertig} von ${pakete.length} Missionszielen abgenommen` : 'keine Missionsziele gemeldet'}</dd><dt>Offen</dt><dd>${a.offen ? `<span class="ak-offen" translate="no">${esc(a.offen)}</span>` : 'nichts'}</dd><dt>Andockprüfung</dt><dd class="${g ? (g.gruen ? 'gut' : 'rot') : ''}">${gate}</dd></dl>`
+    : '';
+  let unten;
+  if (x.andockHandlung) unten = angekommenHtml(x.andockHandlung, x, 'Andocken');
+  else if (a.angewiesen) unten = `<div class="angekommen"><span>Andocken</span><span class="status gut">${uhrzeit(a.angewiesen)} · angewiesen, wartet in der Schlange</span></div>`;
+  else if (a.bar) unten = `<div class="knoepfe"><button type="button" class="knopf haupt" data-andocken${zu}>Andocken</button><span class="status"></span></div>`;
+  else unten = `<p class="hinweis">Andocken über die Brücke geht gerade nicht: <span>${esc(a.grund ?? 'ohne Grund gemeldet')}</span></p>`;
+  return `<section class="ak" aria-label="Andocken"><button type="button" class="paketleiste ak-auf" data-andock-auf aria-expanded="${offen}" title="Zusammenfassung des letzten Stands: antippen"><span class="pz">${kurz}</span></button>${detail}<p class="ak-pr">${pr}</p>${unten}</section>${halt}`;
+}
+
+function andockVerdrahten(el, x, neu) {
+  el.querySelector('[data-andock-auf]')?.addEventListener('click', () => {
+    const k = `andock:${x.id}`;
+    auf.has(k) ? auf.delete(k) : auf.add(k);
+    neu();
+  });
+  el.querySelector('[data-andocken]')?.addEventListener('click', async (ev) => {
+    const box = ev.target.closest('.knoepfe');
+    if (await senden('/api/handlung', { forge: x.forge, epic: x.nr, art: 'andocken', text: String(x.pr) }, box, box.querySelector('.status'))) await laden();
+  });
+  el.querySelector('[data-nacht-frei]')?.addEventListener('click', async (ev) => {
+    const box = ev.target.closest('.knoepfe');
+    if (!(await bestaetigen(`Die Schlange freigeben? main bleibt rot (${x.nachtHalt.teile?.join(', ') || x.nachtHalt.grund}); die Ursache wird damit nicht behoben, das Issue bleibt offen. Danach geht es in der Schlange wie gewohnt weiter.`, 'Nachtlauf freigeben'))) return;
+    if (await senden('/api/handlung', { forge: x.forge, epic: x.nr, art: 'nachtlauf_freigeben', text: x.nachtHalt.seit }, box, box.querySelector('.status'))) await laden();
+  });
 }
 
 // #151: the gate under way (Andockprüfung), the run's or the driver's: which run of it and since when
@@ -654,8 +708,8 @@ function laufHtml(x) {
     const pr = x.prUrl ? `<a href="${esc(x.prUrl)}">PR #${x.pr}</a>` : x.pr ? `PR #${x.pr}` : '';
     const gate = x.lage ? '' : x.gateLauf ? gateLaufHtml(x.gateLauf) : x.gateSeit ? zeitHtml(x.gateSeit, 'Andockprüfung seit {}', null, 'rel gate') : '';
     // the driver's line says what happens; the PR stays a link in the line below, which the phone shows too
-    if (x.lage) return `${kopfz}${titel}${lageHtml(x)}${paketeHtml(x)}<div class="zeile"><span>${x.position ? `Platz ${x.position}` : 'Schlange'}</span><span>${pr ? `${pr} · ` : ''}${zeitHtml(x.seit, 'in der Schlange seit {}')}${gate ? ` · ${gate}` : ''}</span></div>${hinweiseHtml(x)}${VERLAUF_KNOPF}`;
-    return `${kopfz}${titel}<span class="schritt">${pr}${x.notiz ? ` · ${esc(x.notiz)}` : ''}</span>${paketeHtml(x)}<div class="zeile"><span>${x.position ? `Platz ${x.position}` : 'Schlange'}</span><span>${zeitHtml(x.seit, 'in der Schlange seit {}')}${gate ? ` · ${gate}` : ''}</span></div>${hinweiseHtml(x)}${VERLAUF_KNOPF}`;
+    if (x.lage) return `${kopfz}${titel}${lageHtml(x)}${paketeHtml(x)}<div class="zeile"><span>${x.position ? `Platz ${x.position}` : 'Schlange'}</span><span>${pr ? `${pr} · ` : ''}${zeitHtml(x.seit, 'in der Schlange seit {}')}${gate ? ` · ${gate}` : ''}</span></div>${andockKarteHtml(x)}${hinweiseHtml(x)}${VERLAUF_KNOPF}`;
+    return `${kopfz}${titel}<span class="schritt">${pr}${x.notiz ? ` · ${esc(x.notiz)}` : ''}</span>${paketeHtml(x)}<div class="zeile"><span>${x.position ? `Platz ${x.position}` : 'Schlange'}</span><span>${zeitHtml(x.seit, 'in der Schlange seit {}')}${gate ? ` · ${gate}` : ''}</span></div>${andockKarteHtml(x)}${hinweiseHtml(x)}${VERLAUF_KNOPF}`;
   }
   if (x.lage) return `${kopfz}${titel}${kopfmeta}${lageHtml(x)}${paketeHtml(x)}${lebenHtml(x)}${hinweiseHtml(x)}${VERLAUF_KNOPF}`;
   const was = x.wartetAufDich ? `wartet auf dich${x.fragen ? ` (${x.fragen} ${x.fragen === 1 ? 'Frage' : 'Fragen'})` : ''}` : x.notiz && x.notiz !== x.schritt ? x.notiz : '';

@@ -682,7 +682,8 @@ bun "$HOME\.claude\skills\flotte\src\cli.ts" nachtlauf --freigeben  # Halt löse
   der Schlange ist, dockt zu Ende an (mit eigener Andockprüfung und Wiederholungen); Missionen arbeiten
   weiter, fertige warten in der Schlange und nennen den Halt in ihrer Notiz. Tafel und Brücke
   (Maschinenraum, Projektkarte) zeigen Grund, Commit, seit wann und das Issue.
-- Freigeben ist Sache des Menschen, mit `--freigeben`: Halt weg, Vermerk im Logbuch und am Issue; das
+- Freigeben ist Sache des Menschen, mit `--freigeben` oder auf der Brücke („Nachtlauf freigeben“ an der Karte eines
+  wartenden PRs, nur der gezeigte Halt, #304): Halt weg, Vermerk im Logbuch und am Issue; das
   Issue bleibt offen, bis die Ursache behoben ist. Ein späterer grüner Nachtlauf wird am Halt und im
   Issue vermerkt, gibt aber nicht frei. Kein Commit wird von selbst zurückgenommen.
 - Ergebnisse stehen in `nachtlauf.json` neben `zustand.json` (grün/rot, Commit, Dauer, Zeitpunkt,

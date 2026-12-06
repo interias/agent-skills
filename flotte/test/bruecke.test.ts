@@ -3277,3 +3277,71 @@ describe('Dein Schritt bald mit einer Wahl, beantwortet über die Brücke (#302)
     }
   }, T);
 });
+
+describe('Andocken und Nachtlauf freigeben über die Brücke (#304)', () => {
+  const NACH_GATE = 'merge: nach_gate\ngate_command: gate voll';
+  const MAIL = { 3: '## Betroffene Module\n- a\n\nSchickt eine E-Mail an neue Nutzer.' };
+  const texte = (z: { ereignisse: { text: string }[] }) => z.ereignisse.map((x) => x.text);
+  const HALT = { seit: '2026-12-06T02:41:00.000Z', grund: 'Nachtlauf rot auf origin/main @ abc1234, auch in der Wiederholung (rot: flotte)', commit: 'abc1234def5678', basis: 'main', issue: 691, teile: ['flotte', 'bruecke'], log: 'nachtlauf/x.log' };
+
+  it('a PR held for a person: the card shows open points and the gate block; "Andocken" docks exactly that PR through merge.ps1, logbook and issue say so', async () => {
+    const t = aufbau({ adapter: NACH_GATE, bodies: MAIL, pr: (nr, n) => ({ state: nr === 13 && n < 3 ? 'OPEN' : 'MERGED' }) });
+    const b = await attrappe(() => null, {
+      handlung: (x) => {
+        const e = x.epics.find((y) => y.nr === 3);
+        return e?.stufe === 'pr' && e.andockbereit?.bar ? { epic: 3, art: 'andocken', text: '13', geraet: 'Handy' } : null;
+      },
+    });
+    try {
+      const z = await fahre(t.einstellung(drehbuch([lauf(3, [...gateGefahren(), { text: ende(3, 13, '- Texte der E-Mail prüft ein Mensch') }])]), [3], { bruecke: b.url }), t.welt);
+      const karte = b.berichte.find((x) => x.epics.find((e) => e.nr === 3)?.andockbereit)!;
+      expect(karte.andockAnnahme).toBe(true);
+      expect(karte.epics.find((e) => e.nr === 3)!.andockbereit).toEqual({ bar: true, grund: null, angewiesen: null, offen: '- Texte der E-Mail prüft ein Mensch', gate: { basis: 'aaaaaaa', head: 'bbbbbbbb', gruen: true, quelle: 'pr', zeit: null } });
+      expect(t.p.merges).toEqual([13]);
+      expect(z.epics['3'].stufe).toBe('fertig');
+      expect(t.p.kommentare.find((k) => k.nr === 3 && k.text.startsWith('**Andocken (Mensch über die Brücke)**'))!.text).toContain('Der Mensch dockt PR #13 an. Der Treiber geht dafür denselben Weg wie sonst: Andock-Schlange, dann merge.ps1 mit allen Prüfungen');
+      expect(t.p.kommentare.some((k) => k.nr === 99 && /^\*\*Flotte \(Treiber\)\*\* — Andocken von PR #13 angewiesen, Mensch über die Brücke \(Gerät „Handy“, /.test(k.text))).toBe(true);
+      expect(texte(z).some((x) => x.startsWith('Andocken von PR #13 angewiesen, Mensch über die Brücke'))).toBe(true);
+    } finally {
+      await b.zu();
+    }
+  }, T);
+
+  it('refused: another PR number, and under merge: mensch in the adapter (merge.ps1 would refuse) the card offers no button; nothing docks', async () => {
+    const t = aufbau({ pr: () => ({ state: 'OPEN' }) });
+    const rest: Wunsch[] = [{ epic: 3, art: 'andocken', text: '99' }, { epic: 3, art: 'andocken', text: '13' }];
+    const b = await attrappe(() => null, { handlung: (x) => (x.epics.find((e) => e.nr === 3)?.stufe === 'pr' ? (rest.shift() ?? null) : null) });
+    try {
+      const z = await fahre(t.einstellung(drehbuch([lauf(3, [{ text: ende(3, 13) }])]), [3], { bruecke: b.url, maxDauerMs: 3000 }), t.welt);
+      expect(t.p.merges).toEqual([]);
+      const x = texte(z);
+      expect(x).toContain('Andocken von PR #99 über die Brücke abgelehnt: PR #99 ist nicht mehr der PR der Mission (jetzt #13)');
+      expect(x).toContain('Andocken von PR #13 über die Brücke abgelehnt: der Adapter sagt merge: mensch, merge.ps1 lehnt dann ab; angedockt wird am Rechner');
+      expect(b.berichte.at(-1)!.epics.find((e) => e.nr === 3)!.andockbereit).toMatchObject({ bar: false, grund: 'der Adapter sagt merge: mensch, merge.ps1 lehnt dann ab; angedockt wird am Rechner', angewiesen: null });
+      expect(t.p.kommentare.filter((k) => k.nr === 3 && k.text.startsWith('**Andocken (Mensch über die Brücke)** — PR #'))).toHaveLength(2);
+      expect(z.epics['3'].stufe).toBe('pr');
+    } finally {
+      await b.zu();
+    }
+  }, T);
+
+  it('the queue holds after a red night run: a stale halt is not released; "Nachtlauf freigeben" with the halt shown removes it, main stays red, the queue docks on', async () => {
+    const t = aufbau({ adapter: NACH_GATE, pr: (nr, n) => ({ state: n < 3 ? 'OPEN' : 'MERGED' }) });
+    writeFileSync(join(flotteDir(t.repo), 'schlange-halt.json'), JSON.stringify(HALT));
+    const rest: Wunsch[] = [{ epic: 3, art: 'nachtlauf_freigeben', text: '2026-12-05T02:00:00.000Z' }, { epic: 3, art: 'nachtlauf_freigeben', text: HALT.seit, geraet: 'Handy' }];
+    const b = await attrappe(() => null, { handlung: (x) => (x.nachtlauf?.halt && x.epics.find((e) => e.nr === 3)?.stufe === 'pr' ? (rest.shift() ?? null) : null) });
+    try {
+      const z = await fahre(t.einstellung(drehbuch([lauf(3, [...gateGefahren(), { text: ende(3, 13) }])]), [3], { bruecke: b.url }), t.welt);
+      const x = texte(z);
+      expect(x).toContain('Nachtlauf-Freigabe über die Brücke abgelehnt: es hält ein neuerer Halt (seit 2026-12-06T02:41:00.000Z), nicht der in der Brücke gezeigte');
+      expect(x.some((y) => y.startsWith('Andock-Schlange freigegeben (Nachtlauf rot auf abc1234 seit 2026-12-06 02:41, Issue #691), Mensch über die Brücke; main bleibt rot (flotte, bruecke), Issue #691 bleibt offen (Gerät „Handy“'))).toBe(true);
+      expect(existsSync(join(flotteDir(t.repo), 'schlange-halt.json'))).toBe(false);
+      expect(t.p.merges).toEqual([13]);
+      expect(z.epics['3'].stufe).toBe('fertig');
+      expect(t.p.kommentare.some((k) => k.nr === 691 && k.text.includes('Die Andock-Schlange ist freigegeben') && k.text.includes('Mensch über die Brücke') && k.text.includes('main bleibt rot'))).toBe(true);
+      expect(t.p.kommentare.filter((k) => k.nr === 3 && k.text.startsWith('**Nachtlauf freigeben (Mensch über die Brücke)**'))).toHaveLength(2);
+    } finally {
+      await b.zu();
+    }
+  }, T);
+});

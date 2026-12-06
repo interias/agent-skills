@@ -347,6 +347,16 @@ def tafel(projekte: list[dict], stufen_seit: dict, antworten: list[dict], jetzt:
         offen_ba = {json.loads(h['text'])['id']: h for h in handlungen if h['forge'] == forge and not h['quittiert'] and h['art'] == 'bald-antwort'}
         # #282: "Issue anlegen" on its way, by the id of its card
         offen_lern = {h['text']: h for h in handlungen if h['forge'] == forge and not h['quittiert'] and h['art'] == 'lern_issue'}
+        # #304: the card "Andocken" of a PR waiting to dock: summary, the button and the halt of the queue after a red night run
+        offen_frei = next((h for h in handlungen if h['forge'] == forge and not h['quittiert'] and h['art'] == 'nachtlauf_freigeben'), None)
+        nacht_halt = (b.get('nachtlauf') or {}).get('halt') if b.get('andockAnnahme') else None
+        andock_karte = lambda ep: {
+            'andockbereit': ep.get('andockbereit') if b.get('andockAnnahme') else None,
+            'andockHandlung': _handlung(offen_h.get((ep['nr'], 'andocken', None, None))),
+            'nachtHalt': nacht_halt,
+            'nachtHaltIssueUrl': f"{url}/issues/{nacht_halt['issue']}" if url and nacht_halt and nacht_halt.get('issue') else None,
+            'freigabe': _handlung(offen_frei),
+        }
         # #300: the hints on their way, each its own, in the order sent
         offen_hw: dict[int, list[dict]] = {}
         for h in handlungen:
@@ -524,7 +534,7 @@ def tafel(projekte: list[dict], stufen_seit: dict, antworten: list[dict], jetzt:
                 continue
             if stufe == 'pr':
                 rein = zeit(ep.get('schlangeSeit')) or seit_stufe
-                schlange_karten.append({**karte, 'position': schlange.index(nr) + 1 if nr in schlange else None, 'seit': rein.isoformat() if rein else None, 'gateSeit': ep.get('gateSeit')})
+                schlange_karten.append({**karte, 'position': schlange.index(nr) + 1 if nr in schlange else None, 'seit': rein.isoformat() if rein else None, 'gateSeit': ep.get('gateSeit'), **andock_karte(ep)})
                 continue
             # laeuft, nacharbeit, frage: a run; one that waits for the person entirely has no life sign
             laeufe.append({**karte, 'prozess': bool(ep.get('prozess')), 'leerlaufS': b.get('leerlaufS'), 'fragen': offen_je_epic.get(nr, 0), 'wartetAufDich': stufe == 'frage'})
