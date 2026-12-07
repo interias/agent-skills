@@ -103,13 +103,19 @@ die Handlung `einspielen` ab. Der Treiber holt sie ab und geht den Weg von Hand
 1. **Anhalten** wie `flotte anhalten`: nichts Neues mehr; ein offenes Andocken (Andock-Schlange mit
    Andockprüfung, `merge.ps1` und `nach_merge`) läuft zu Ende, bis dahin meldet die Brücke „Wartet auf das
    Andocken von #…“. Laufende Läufe arbeiten weiter.
-2. **Einspielen** in der Quelle: nur sauber und auf `main`, dann `git pull --ff-only origin main` und
-   `install.ps1`. Ist die Quelle nicht sauber, steht sie nicht auf `main` oder scheitert ein Schritt,
-   wird nichts weiter getan. Auf einem Rechner spielt nur ein Treiber zur Zeit ein (Sperrdatei
+2. **Einspielen** in der Quelle: nur sauber und auf `main`, dann `main` von `origin` holen und
+   vorspulen und `install.ps1` aufrufen. Ist die Quelle nicht sauber, steht sie nicht auf `main` oder
+   scheitert ein Schritt, wird nichts weiter getan; die Meldung nennt bei `install.ps1` den Fehlertext
+   von PowerShell. Auf einem Rechner spielt nur ein Treiber zur Zeit ein (Sperrdatei
    `flotte-einspielen.lock` im Temp-Ordner, „für alle“); hat ein anderer denselben Stand schon
-   eingespielt, folgt nur der Neustart.
-3. **Brücke bauen** nur, wenn sich `flottenbruecke/` seit dem Commit ihres Images geändert hat (die
-   Brücke legt ihn in die Handlung; unbekannt: gebaut): `docker compose up -d --build` in
+   eingespielt, wird nicht noch einmal installiert. Geholt wird in eine eigene Referenz
+   (`refs/flotte/einspielen`, ohne `FETCH_HEAD` und `origin/main`), weil die anderen Treiber zur selben
+   Zeit in derselben Quelle `git fetch` fahren und ein `git pull` daran scheitert (#307). `install.ps1`
+   läuft in Windows PowerShell ohne das von `pwsh` geerbte `PSModulePath`, sonst fehlt ihm
+   `Get-FileHash` (#307); `stand.json` schreibt es erst, wenn alles durchgelaufen ist.
+3. **Brücke bauen**, auch wenn der Stand schon eingespielt war, aber nur, wenn sich `flottenbruecke/`
+   seit dem Commit ihres Images geändert hat (die Brücke legt ihn in die Handlung; unbekannt: gebaut):
+   `docker compose up -d --build` in
    `flottenbruecke/` mit `BRUECKE_COMMIT` und `BRUECKE_DATUM` als Build-Argumente.
 4. **Neu starten** mit derselben Kommandozeile (Programm, Skript, Argumente, Ordner, Umgebung) im
    selben Terminal; der zuerst gestartete Prozess bleibt als einzige Hülle und wartet darauf. Ein so

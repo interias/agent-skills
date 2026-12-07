@@ -249,6 +249,26 @@ Describe 'install.ps1 writes the stand of the source into each installed skill (
     }
 }
 
+Describe 'install.ps1 writes no stand when a later step fails (#307)' {
+    $repo = New-Repo
+    $heim = New-Home
+    & git -C $repo init -q 2>$null
+    & git -C $repo -c user.name=t -c user.email=t@t add -A 2>$null
+    & git -C $repo -c user.name=t -c user.email=t@t commit -q -m 'Stand'
+    # the agents step fails after the skills were copied: a changed agent must be backed up, and the
+    # backup folder cannot be made (a file where it goes); the new skill needs no backup
+    Add-Agent $heim 'kundschafter.md' 'kundschafter-alt'
+    Set-Content -Path "$heim\.claude\skills-backup" -Value 'no folder'
+    $out = Invoke-Install $repo $heim @()
+    $code = $LASTEXITCODE
+
+    It 'ends with an error, the skill copied but without stand.json, so the driver does not take the stand as installed' {
+        $code | Should Not Be 0
+        Test-Path "$heim\.claude\skills\mission\SKILL.md" | Should Be $true
+        Test-Path "$heim\.claude\skills\mission\stand.json" | Should Be $false
+    }
+}
+
 Describe 'install.ps1 from a folder that is no git repository (#154)' {
     $repo = New-Repo
     $heim = New-Home

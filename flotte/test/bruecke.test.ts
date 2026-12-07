@@ -2804,7 +2804,7 @@ describe('Stand und Einspielen über die Brücke (#154)', () => {
         return 0;
       };
       expect(einspielenUndNeustarten(flotteDir(t.repo), z.einspielen!, a, () => stand(A), neustart, false)).toBe(0);
-      expect(schritte).toEqual(['git status --porcelain', 'git rev-parse --abbrev-ref', 'git pull --ff-only', 'git rev-parse HEAD', 'git log -1', 'powershell -NoProfile -ExecutionPolicy Bypass', 'git diff --quiet', 'docker compose up -d', 'neustart']);
+      expect(schritte).toEqual(['git status --porcelain', 'git rev-parse --abbrev-ref', 'git fetch --quiet', 'git merge --ff-only', 'git rev-parse HEAD', 'git log -1', 'powershell -NoProfile -ExecutionPolicy Bypass', 'git diff --quiet', 'docker compose up -d', 'neustart']);
       // started by the hull: it installs and writes eingespielt.json too, but ends with NEUSTART and starts nothing
       const huelleDir = mkdtempSync(join(tmpdir(), 'flotte-huelle-'));
       const inHuelle: string[] = [];

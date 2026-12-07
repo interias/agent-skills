@@ -2,13 +2,13 @@
 // attrappe records it (never a real install.ps1, docker or restart here).
 
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { aufrufen, aufrufenAsync, type Aufrufer, type Ergebnis } from '../src/aufruf.ts';
 import { quelleMitOrigin } from './flotte-welt.ts';
-import { einspielen, HUELLE, huelle, liesStand, mainStand, mitSperre, NEUSTART, neustartAufruf, prTitel, STAND_MS, type SkillStand } from '../src/treiber/stand.ts';
+import { einspielen, HUELLE, huelle, liesStand, mainStand, mitSperre, NEUSTART, neustartAufruf, prTitel, psFehler, STAND_MS, type SkillStand } from '../src/treiber/stand.ts';
 
 describe('Stand des Skill-Satzes (#154)', () => {
   it('reads stand.json as install.ps1 writes it (also with a BOM); anything else is no stand', () => {
@@ -50,9 +50,10 @@ describe('Einspielen (#154): die Schritte in ihrer Reihenfolge, als Attrappe', (
   writeFileSync(join(quelle, 'install.ps1'), '# attrappe');
   mkdirSync(join(quelle, 'flottenbruecke'), { recursive: true });
   const s: SkillStand = { commit: 'aaaaaaa1111111111111111111111111111111111', datum: '', installiert: null, quelle };
-  function attrappe(o: { status?: string; zweig?: string; diff?: number; install?: number; docker?: number } = {}) {
+  function attrappe(o: { status?: string; zweig?: string; diff?: number; install?: number; installFehler?: string; docker?: number } = {}) {
     const schritte: string[] = [];
     const umgebung: Record<string, string | undefined>[] = [];
+    const installUmgebung: (NodeJS.ProcessEnv | undefined)[] = [];
     const ok = (stdout = ''): Ergebnis => ({ code: 0, stdout, stderr: '' });
     const a: Aufrufer = (programm, args, opts) => {
       const g = programm === 'git' ? args.slice(2) : [];
@@ -66,10 +67,13 @@ describe('Einspielen (#154): die Schritte in ihrer Reihenfolge, als Attrappe', (
       if (g[0] === 'rev-parse') return ok('bbbbbbb2222222222222222222222222222222222\n');
       if (g[0] === 'log') return ok('2026-11-23T09:00:00+01:00\n');
       if (g[0] === 'diff') return { code: o.diff ?? 1, stdout: '', stderr: '' };
-      if (programm === 'powershell') return { code: o.install ?? 0, stdout: 'Done.', stderr: '' };
+      if (programm === 'powershell') {
+        installUmgebung.push(opts?.env);
+        return { code: o.install ?? 0, stdout: 'Done.', stderr: o.installFehler ?? '' };
+      }
       return ok();
     };
-    return { a, schritte, umgebung };
+    return { a, schritte, umgebung, installUmgebung };
   }
   const jetzt = () => Date.parse('2026-11-23T10:00:00Z');
 
@@ -79,7 +83,8 @@ describe('Einspielen (#154): die Schritte in ihrer Reihenfolge, als Attrappe', (
     expect(x.schritte).toEqual([
       'git status --porcelain',
       'git rev-parse --abbrev-ref HEAD',
-      'git pull --ff-only origin main',
+      'git fetch --quiet --no-write-fetch-head --refmap= origin +main:refs/flotte/einspielen',
+      'git merge --ff-only --quiet refs/flotte/einspielen',
       'git rev-parse HEAD',
       'git log -1 --format=%cI HEAD',
       `powershell -NoProfile -ExecutionPolicy Bypass -File ${join(quelle, 'install.ps1')} -OhneBruecke @${quelle}`,
@@ -117,16 +122,79 @@ describe('Einspielen (#154): die Schritte in ihrer Reihenfolge, als Attrappe', (
       const r = einspielen(x.a, s, 'ccccccc', jetzt);
       expect(r.auf).toBeNull();
       expect(r.fehler).toMatch(/nicht sauber|nicht auf main/);
-      expect(x.schritte.some((z) => /pull|powershell|docker/.test(z))).toBe(false);
+      expect(x.schritte.some((z) => /fetch|merge|powershell|docker/.test(z))).toBe(false);
     }
   });
 
-  it('installed already by another driver (for all): pulled, but neither installed nor built again', () => {
+  it('installed already by another driver (for all): not installed again, but the bridge is built when flottenbruecke/ changed since its image (#307)', () => {
     const x = attrappe({ diff: 1 });
     const r = einspielen(x.a, { ...s, commit: 'bbbbbbb2222222222222222222222222222222222' }, 'ccccccc', jetzt);
-    expect(r).toMatchObject({ auf: 'bbbbbbb2222222222222222222222222222222222', bruecke: 'unveraendert', fehler: null });
-    expect(x.schritte.some((z) => /powershell|docker|git diff/.test(z))).toBe(false);
+    expect(r).toMatchObject({ auf: 'bbbbbbb2222222222222222222222222222222222', bruecke: 'gebaut', fehler: null });
+    expect(x.schritte.some((z) => z.startsWith('powershell'))).toBe(false);
+    expect(x.schritte.slice(-2)).toEqual(['git diff --quiet ccccccc HEAD -- flottenbruecke/', `docker compose up -d --build @${join(quelle, 'flottenbruecke')}`]);
+    const y = attrappe({ diff: 0 });
+    expect(einspielen(y.a, { ...s, commit: 'bbbbbbb2222222222222222222222222222222222' }, 'ccccccc', jetzt).bruecke).toBe('unveraendert');
+    expect(y.schritte.some((z) => /powershell|docker/.test(z))).toBe(false);
   });
+
+  it('install.ps1 runs without the PSModulePath the driver inherited from pwsh 7: Windows PowerShell 5.1 would not find Get-FileHash (#307)', () => {
+    const vorher = process.env.PSModulePath;
+    process.env.PSModulePath = 'C:\\Program Files\\PowerShell\\7\\Modules;C:\\WINDOWS\\system32\\WindowsPowerShell\\v1.0\\Modules';
+    try {
+      const x = attrappe({ diff: 0 });
+      einspielen(x.a, s, 'ccccccc', jetzt);
+      const env = x.installUmgebung[0];
+      expect(env).toBeDefined();
+      expect(Object.keys(env!).some((k) => k.toLowerCase() === 'psmodulepath')).toBe(false);
+      expect(env!.PATH ?? env!.Path).toBe(process.env.PATH);
+    } finally {
+      if (vorher === undefined) delete process.env.PSModulePath;
+      else process.env.PSModulePath = vorher;
+    }
+  });
+
+  it('install.ps1 fails: the error names what PowerShell said, the command it missed, not only the last line (#307)', () => {
+    const ausgabe = [
+      'C:\\quelle\\install.ps1 : Die Benennung "Get-FileHash" ',
+      'wurde nicht als Name eines Cmdlet erkannt. Wiederholen Sie den Vorgang.',
+      '    + CategoryInfo          : ObjectNotFound: (Get-FileHash:String) [install.ps1], CommandNotFoundException',
+      '    + FullyQualifiedErrorId : CommandNotFoundException,install.ps1',
+      '',
+    ].join('\r\n');
+    const x = attrappe({ install: 1, installFehler: ausgabe });
+    expect(einspielen(x.a, s, 'ccccccc', jetzt).fehler).toBe('install.ps1 Exit 1: install.ps1 : Die Benennung "Get-FileHash" wurde nicht als Name eines Cmdlet erkannt. Wiederholen Sie den Vorgang. (ObjectNotFound: Get-FileHash, CommandNotFoundException)');
+  });
+
+  it('psFehler: the message of the last error record, its position lines left out; other output: its last line', () => {
+    const imSkript = ['Die Benennung "Get-FileHash" wurde nicht erkannt.', 'In C:\\q\\install.ps1:295 Zeichen:17', '+             if ((Get-FileHash $target).Hash -eq …', '+                  ~~~~~~~~~~~~', '    + CategoryInfo          : ObjectNotFound: (Get-FileHash:String) [], CommandNotFoundException', '    + FullyQualifiedErrorId : CommandNotFoundException'].join('\n');
+    expect(psFehler(imSkript)).toBe('Die Benennung "Get-FileHash" wurde nicht erkannt. (ObjectNotFound: Get-FileHash, CommandNotFoundException)');
+    expect(psFehler('Done.\nkeine Fehlerzeile\n')).toBe('keine Fehlerzeile');
+    expect(psFehler('')).toBe('');
+  });
+
+  it('a git fetch of another driver in the same source at the same time does not stop the update (#307)', async () => {
+    const q = quelleMitOrigin();
+    const arbeit = join(dirname(q.quelle), 'arbeit');
+    writeFileSync(join(q.quelle, 'install.ps1'), '# attrappe');
+    appendFileSync(join(q.quelle, '.git', 'info', 'exclude'), '\ninstall.ps1\n');
+    const gitIn = (dir: string, ...args: string[]) => aufrufen('git', ['-C', dir, ...args]).stdout.trim();
+    const a: Aufrufer = (programm, args, opts) => (programm === 'git' ? aufrufen(programm, args, opts) : { code: 0, stdout: '', stderr: '' });
+    let stand: SkillStand = { commit: q.alt, datum: '', installiert: null, quelle: q.quelle };
+    for (let i = 0; i < 4; i++) {
+      writeFileSync(join(arbeit, `n${i}.txt`), String(i));
+      gitIn(arbeit, 'add', '-A');
+      gitIn(arbeit, 'commit', '-q', '-m', `Stand ${i}`);
+      gitIn(arbeit, 'push', '-q', 'origin', 'main');
+      const neu = gitIn(arbeit, 'rev-parse', 'HEAD');
+      // mainStand of the drivers of the other projects, outside the lock
+      const holen = [0, 1, 2].map(() => aufrufenAsync('git', ['-C', q.quelle, 'fetch', '--quiet', 'origin', 'main']));
+      const r = einspielen(a, stand, 'ccccccc', jetzt);
+      await Promise.all(holen);
+      expect(r.fehler).toBeNull();
+      expect(r.auf).toBe(neu);
+      stand = { ...stand, commit: neu };
+    }
+  }, 60_000);
 
   it('one update at a time on the machine: the lock is held while it runs and gone after; a stale one is taken over', () => {
     const datei = join(mkdtempSync(join(tmpdir(), 'flotte-sperre-')), 'einspielen.lock');

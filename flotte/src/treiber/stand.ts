@@ -19,6 +19,8 @@ export const STAND_MS = 15 * 60_000;
 /** next to the state: what the update did; the next start reports it once and removes it */
 export const EINGESPIELT = 'eingespielt.json';
 const ZWEIG = 'main';
+/** #307: main of the origin, fetched for the update into a ref of its own (see einspielen) */
+const EIGEN = 'refs/flotte/einspielen';
 
 /** stand.json of the installed skill: the commit of the source, its date, when it was installed, the source folder */
 export interface SkillStand {
@@ -84,10 +86,32 @@ export async function mainStand(a: AsyncAufrufer, s: SkillStand): Promise<{ neu:
 }
 
 /**
+ * #307: what PowerShell said when a script failed: the message of its last error record (the lines before
+ * "+ CategoryInfo" without its position lines and the script's folder) and what it was about (category, target,
+ * exception); output without an error record: its last line.
+ */
+export function psFehler(ausgabe: string): string {
+  const zeilen = ausgabe.split(/\r?\n/).map((z) => z.trim()).filter(Boolean);
+  const kat = zeilen.findLastIndex((z) => z.startsWith('+ CategoryInfo'));
+  if (kat < 0) return zeilen.at(-1) ?? '';
+  let anfang = kat;
+  while (anfang > 0 && !zeilen[anfang - 1].startsWith('+ FullyQualifiedErrorId')) anfang--;
+  const text = zeilen
+    .slice(anfang, kat)
+    .filter((z) => !/^[+~]/.test(z) && !/^(In|At) .*:\d+ /.test(z))
+    .join(' ')
+    .replace(/^[A-Za-z]:\\.*\\([^\\]+\.ps1 : )/, '$1');
+  const info = zeilen[kat].replace(/^\+ CategoryInfo\s*:\s*/, '');
+  const m = /^(\w+): \((.*?)(?::\w+)?\) \[[^\]]*\], (\w+)$/.exec(info);
+  return `${text ? `${text} ` : ''}(${m ? `${m[1]}: ${m[2]}, ${m[3]}` : info})`;
+}
+
+/**
  * The update as by hand (INSTALL.md): the source clean and on main, pull, install.ps1, then the bridge
  * (docker compose up -d --build in flottenbruecke/, with its commit and date as build arguments) only when
- * flottenbruecke/ changed since the commit of its image (unknown: rebuilt). A step that fails ends it;
- * what came before stays (install.ps1 backs up every skill it replaces).
+ * flottenbruecke/ changed since the commit of its image (unknown: rebuilt), also when another driver installed
+ * the stand already (#307). A step that fails ends it; what came before stays (install.ps1 backs up every skill
+ * it replaces).
  */
 export function einspielen(a: Aufrufer, s: SkillStand, brueckeCommit: string | null, jetzt = Date.now): Eingespielt {
   const r: Eingespielt = { zeit: new Date(jetzt()).toISOString(), von: s.commit, auf: null, datum: null, bruecke: null, fehler: null };
@@ -97,15 +121,24 @@ export function einspielen(a: Aufrufer, s: SkillStand, brueckeCommit: string | n
   const status = git('status', '--porcelain');
   if (status.code || status.stdout.trim()) return nein('die Quelle ist nicht sauber (git status)');
   if (git('rev-parse', '--abbrev-ref', 'HEAD').stdout.trim() !== ZWEIG) return nein(`die Quelle steht nicht auf ${ZWEIG}`);
-  const pull = git('pull', '--ff-only', 'origin', ZWEIG);
-  if (pull.code) return nein(`git pull: ${(pull.stderr || pull.stdout).trim()}`);
+  // #307: no git pull: mainStand of the drivers of the other projects fetches origin main in this source at any
+  // time, outside the lock, and two fetches at once break the pull (FETCH_HEAD, refs/remotes/origin/main). A ref
+  // of its own, without FETCH_HEAD and without the remote-tracking ref (--refmap=), is touched by no other fetch.
+  const holen = git('fetch', '--quiet', '--no-write-fetch-head', '--refmap=', 'origin', `+${ZWEIG}:${EIGEN}`);
+  if (holen.code) return nein(`git fetch: ${(holen.stderr || holen.stdout).trim()}`);
+  const vor = git('merge', '--ff-only', '--quiet', EIGEN);
+  if (vor.code) return nein(`git merge --ff-only: ${(vor.stderr || vor.stdout).trim()}`);
   r.auf = git('rev-parse', 'HEAD').stdout.trim();
   r.datum = git('log', '-1', '--format=%cI', 'HEAD').stdout.trim();
-  // installed already (by the driver of another project, for "alle"): nothing to do but the restart
-  if (r.auf === s.commit) return { ...r, bruecke: 'unveraendert' };
-  // #97: without a console: never the interactive setup of a bridge, the bridge is rebuilt below
-  const install = a('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', join(s.quelle, 'install.ps1'), '-OhneBruecke'], { cwd: s.quelle });
-  if (install.code) return { ...nein(`install.ps1 Exit ${install.code}: ${(install.stderr || install.stdout).trim().split(/\r?\n/).pop() ?? ''}`), auf: r.auf, datum: r.datum };
+  // installed already (by the driver of another project, for "alle"): not again, but the bridge below (#307)
+  if (r.auf !== s.commit) {
+    // #97: without a console: never the interactive setup of a bridge, the bridge is rebuilt below.
+    // #307: without the PSModulePath of pwsh 7, which the driver inherits from its terminal: Windows PowerShell 5.1
+    // loads no Microsoft.PowerShell.Utility with it and knows no Get-FileHash
+    const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => k.toLowerCase() !== 'psmodulepath'));
+    const install = a('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', join(s.quelle, 'install.ps1'), '-OhneBruecke'], { cwd: s.quelle, env });
+    if (install.code) return { ...nein(`install.ps1 Exit ${install.code}: ${psFehler(install.stderr || install.stdout)}`), auf: r.auf, datum: r.datum };
+  }
   // exit 0: unchanged since the image; 1: changed; anything else (an unknown commit): rebuilt to be sure
   const diff = brueckeCommit ? git('diff', '--quiet', brueckeCommit, 'HEAD', '--', 'flottenbruecke/').code : 1;
   if (diff === 0) return { ...r, bruecke: 'unveraendert' };
