@@ -27,8 +27,9 @@
     name not on the list stay, with one line saying why.
 
     Each installed skill folder gets a stand.json (#154): the commit of the source, its date, the time of
-    the install and the source folder, written only at the end, when every step went through (#307). The
-    fleet driver shows it on the bridge and updates itself from that source. Without a git repository at the top of the source, no stand.json is written.
+    the install and the source folder, written only at the end, when every step went through (#307); until
+    then a replaced skill keeps the stand.json it had. The fleet driver shows it on the bridge and updates
+    itself from that source. Without a git repository at the top of the source, no stand.json is written.
 
     When the Flottenbruecke is missing (flottenbruecke\einrichten.ps1 there, no flottenbruecke\.env), a full
     install (not -DryRun, not -Skill, not -OhneBruecke) first runs flottenbruecke\einrichten.ps1 (#97); if that fails, the
@@ -224,11 +225,17 @@ foreach ($skillDir in $skillsToInstall) {
     # Backup first.
     Backup-Folder $target $name
 
+    # The stand the skill had goes back in after the copy and is replaced only at the end (#307): a run
+    # that fails later leaves the old stand, so the driver still knows one and installs again.
+    $oldStandFile = Join-Path $target 'stand.json'
+    $oldStand = if (Test-Path -LiteralPath $oldStandFile -PathType Leaf) { [IO.File]::ReadAllText($oldStandFile) } else { $null }
+
     # Only now clear the target — backup is verified complete.
     Get-ChildItem -Path $target -Force | Remove-Item -Recurse -Force
 
     # Copy fresh contents from the repo.
     Copy-Item -Path (Join-Path $source '*') -Destination $target -Recurse -Force
+    if ($null -ne $oldStand) { [IO.File]::WriteAllText($oldStandFile, $oldStand) }
     $standTargets += $target
     Write-Host "Installed to $target" -ForegroundColor Green
 }

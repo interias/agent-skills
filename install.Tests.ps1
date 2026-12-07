@@ -269,6 +269,29 @@ Describe 'install.ps1 writes no stand when a later step fails (#307)' {
     }
 }
 
+Describe 'install.ps1 keeps the old stand of a replaced skill when a later step fails (#307)' {
+    $repo = New-Repo
+    $heim = New-Home
+    Add-Skill $heim 'mission' 'mission'
+    $alt = '{"commit":"0123456789abcdef0123456789abcdef01234567","datum":"2026-11-20T10:00:00+01:00","installiert":"2026-11-21T08:00:00","quelle":"q"}'
+    [IO.File]::WriteAllText("$heim\.claude\skills\mission\stand.json", $alt)
+    & git -C $repo init -q 2>$null
+    & git -C $repo -c user.name=t -c user.email=t@t add -A 2>$null
+    & git -C $repo -c user.name=t -c user.email=t@t commit -q -m 'Stand'
+    # the skill is backed up, cleared and copied; then the agents step fails: a file where its folder goes
+    Remove-Item -Path "$heim\.claude\agents" -Recurse -Force
+    Set-Content -Path "$heim\.claude\agents" -Value 'no folder'
+    $null = Invoke-Install $repo $heim @()
+    $code = $LASTEXITCODE
+
+    It 'fails after the skill was replaced, which keeps the stand it had, so the next update installs again' {
+        $code | Should Not Be 0
+        (Get-Content "$heim\.claude\skills\mission\SKILL.md" -Raw) | Should Not Match 'kept'
+        Test-Path "$heim\.claude\skills\mission\notes.txt" | Should Be $false
+        [IO.File]::ReadAllText("$heim\.claude\skills\mission\stand.json") | Should Be $alt
+    }
+}
+
 Describe 'install.ps1 from a folder that is no git repository (#154)' {
     $repo = New-Repo
     $heim = New-Home
