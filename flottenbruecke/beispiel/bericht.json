@@ -271,6 +271,13 @@
       "konto": "Konto 1",
       "pr": 44,
       "notiz": "Andockprüfung grün, Kopf der Schlange",
+      "andockbereit": {
+        "bar": false,
+        "grund": "der PR wird gerade angedockt",
+        "angewiesen": null,
+        "offen": null,
+        "gate": { "basis": "a7d3a91", "head": "c0ffee12", "gruen": true, "quelle": "treiber", "zeit": "2026-11-25T09:58:00+00:00" }
+      },
       "geparkt": [],
       "pakete": [
         {
@@ -337,6 +344,13 @@
       "konto": "Konto 2",
       "pr": 45,
       "notiz": "",
+      "andockbereit": {
+        "bar": true,
+        "grund": null,
+        "angewiesen": null,
+        "offen": "- Die Versionsdatei liest noch kein Skript aus",
+        "gate": { "basis": "a7d3a91", "head": "beef0045", "gruen": true, "quelle": "pr", "zeit": null }
+      },
       "geparkt": [],
       "pakete": [
         {
@@ -786,6 +800,7 @@
   "projektHandlungen": true,
   "hinweisAnnahme": true,
   "baldAntwortAnnahme": true,
+  "andockAnnahme": true,
   "klonAngebot": { "gitea": [], "eltern": "~\\git" },
   "adapterLuecken": [],
   "bald": [{"id": "39-1763647200000-0", "epic": 39, "kurz": "#41 dockt erst an, wenn config/flotte.json auf main liegt.", "warum": "Admiral zu Frage 2: Darf #41 vor der Konfigurationsdatei andocken?", "zeit": "2026-11-20T13:40:00Z"}],

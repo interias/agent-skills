@@ -464,8 +464,26 @@ def erzeuge(e: Einstellung | None = None) -> FastAPI:
             # the driver checks ready_label and epic_label against the forge again
             if h.epic not in [f['nr'] for f in b.get('freigegeben', [])]:
                 raise HTTPException(409, 'Die Mission ist nicht freigegeben oder schon im Einsatz.')
+        elif h.art == 'nachtlauf_freigeben':
+            # #304: `flotte nachtlauf --freigeben`, only the halt the card showed; the driver checks it again under the lock
+            if not b.get('andockAnnahme'):
+                raise HTTPException(409, 'Dieser Treiber gibt den Nachtlauf nicht über die Brücke frei (älterer Stand).')
+            halt = (b.get('nachtlauf') or {}).get('halt')
+            if halt is None or halt['seit'] != h.text:
+                raise HTTPException(409, 'Die Andock-Schlange hält nicht mehr, oder es hält ein neuerer Halt.')
+            if h.epic and ep is None:
+                raise HTTPException(404, 'Diese Mission kennt die Brücke nicht.')
         elif ep is None:
             raise HTTPException(404, 'Diese Mission kennt die Brücke nicht.')
+        elif h.art == 'andocken':
+            # #304: exactly the PR the card showed, to a driver that docks it through merge.ps1; the bridge never merges itself
+            if not b.get('andockAnnahme'):
+                raise HTTPException(409, 'Dieser Treiber dockt nicht über die Brücke an (älterer Stand).')
+            if ep['stufe'] != 'pr' or str(ep.get('pr')) != h.text:
+                raise HTTPException(409, 'Dieser PR wartet nicht mehr aufs Andocken.')
+            bereit = ep.get('andockbereit') or {}
+            if not bereit.get('bar'):
+                raise HTTPException(409, f"Der Treiber dockt diesen PR jetzt nicht an: {bereit.get('grund') or 'kein Grund gemeldet'}.")
         elif h.art == 'hinweis':
             # #300: to a mission the driver still works on (running, waiting, parked, in the queue); it hands the hint over at the next turn
             if not b.get('hinweisAnnahme'):

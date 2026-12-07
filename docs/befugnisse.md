@@ -106,7 +106,7 @@ Ein neues Ticket nur, wenn der Mensch gebraucht wird: ein Befund, der eine Entsc
 - **Nachtlauf rot hält die Andock-Schlange.** Ist der Nachtlauf auf dem Basiszweig auch in der
   Wiederholung rot, setzt er den Halt und legt ein Issue mit `needs-triage` an; der Treiber beginnt dann
   kein neues Andocken, Missionen arbeiten weiter. Freigeben tust nur du, am Rechner mit
-  `flotte nachtlauf --freigeben`; der Admiral gibt nicht frei, ein späterer grüner Nachtlauf auch
+  `flotte nachtlauf --freigeben` oder auf der Brücke („Nachtlauf freigeben“, #304); der Admiral gibt nicht frei, ein späterer grüner Nachtlauf auch
   nicht, und kein Commit wird von selbst zurückgenommen
   ([`flotte/README.md`](../flotte/README.md), „Nachtlauf“).
 - **Die Lernschleife ist ab Werk aus**, je Projekt im Maschinenraum einschaltbar (mit PIN, nur mit `lern_issue`).
@@ -117,5 +117,7 @@ Ein neues Ticket nur, wenn der Mensch gebraucht wird: ein Befund, der eine Entsc
 - **Ein Hinweis an die Mission** (Brücke, #300) ist eine Tatsache, die du mitteilst, keine Antwort und kein Auftrag
   an den Admiral: Lauf und Admiral bekommen ihn unverändert an der nächsten Zuggrenze, das Issue sofort. Er startet
   nichts; eine geparkte Mission reihst du selbst neu ein.
+- **Andocken auf der Brücke** (#304) beauftragt den Treiber mit genau diesem PR; er dockt über `merge.ps1` mit allen
+  Prüfungen an, die Brücke nie selbst. Unter `merge: mensch` im Adapter gibt es den Knopf nicht.
 - **Die Brücke steuert nichts** außer den Handlungen, die sie an den Treiber reicht; Antworten und Handlungen nur im
   LAN von einem gekoppelten Gerät (die PIN koppelt es), das Recht zu handeln gibt nur der Rechner selbst (#46), unterwegs optional über Tailscale mit denselben Rechten, Rechte vergeben aber nur am Rechner (ADR-0006, ADR-0007).

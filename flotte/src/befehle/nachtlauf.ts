@@ -303,6 +303,26 @@ async function freigeben(dir: string, z: ForgeZugriff, w: NachtWelt): Promise<un
 }
 
 /**
+ * #304: the release from the bridge, carried out by the driver: the same as --freigeben, but only the halt the person
+ * saw (its seit; a newer one stays) and with one try at the short lock, so the driver's tick never waits on a night run
+ * writing the file. The issue of the halt gets the comment; the logbook line is the driver's (with the device).
+ */
+export function freigebenAusBruecke(dir: string, z: ForgeZugriff, w: Pick<NachtWelt, 'pid' | 'lebt' | 'jetzt'>, seit: string, herkunft: string): { halt: SchlangeHalt | null; grund: string | null } {
+  if (!sperren(dir, w.pid, w.lebt, HALT_SPERRE, HALT_SPERRE_MS, w.jetzt()).ok) return { halt: null, grund: 'die Haltedatei ist gerade gesperrt (ein Nachtlauf schreibt sie), bitte gleich noch einmal' };
+  let h: SchlangeHalt | null;
+  try {
+    h = liesHalt(dir);
+    if (!h) return { halt: null, grund: 'die Andock-Schlange hält nicht mehr' };
+    if (h.seit !== seit) return { halt: null, grund: `es hält ein neuerer Halt (seit ${h.seit}), nicht der in der Brücke gezeigte` };
+    rmSync(join(dir, HALT_DATEI), { force: true });
+  } finally {
+    entsperren(dir, w.pid, HALT_SPERRE);
+  }
+  kommentar(z, h.issue, `**Nachtlauf (Flotte)** — Die Andock-Schlange ist freigegeben (${new Date(w.jetzt()).toISOString()}, ${herkunft}). main bleibt rot, bis die Ursache behoben ist; dieses Issue bleibt offen.`);
+  return { halt: h, grund: null };
+}
+
+/**
  * The worktree of the night run on a detached origin/<basis>, always <worktree_root>/nachtlauf: reused when its lock and
  * git both know it; when only one of them does (removed or unlocked by hand), Down clears what is left (#106) and Up
  * lays it out anew. A lock naming any other folder (the main checkout, a mission's worktree) is never forced onto the base.

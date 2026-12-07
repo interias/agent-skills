@@ -136,6 +136,13 @@ ist, mit „Neu einreihen“. Die Daten stehen im Bericht des Treibers
 (`nach[]` je Mission ist neu, siehe `SCHNITTSTELLE.md`); die Brücke fragt keine Forge. Ein älterer Treiber
 ohne `nach[]` zeigt die Missionen ohne Kanten.
 
+**Andocken (#304), nur mit PIN:** Wartet ein PR aufs Andocken (in der Schlange oder „Mensch prüft“), zeigt seine Karte
+unter *Unterwegs* den letzten Stand zum Aufklappen (Pakete, Abnahme, offene Punkte, letzte Andockprüfung grün oder rot
+mit Basis und HEAD) und den Link auf den PR. „Andocken“ beauftragt den Treiber mit genau diesem PR; er dockt über
+`merge.ps1` mit allen Prüfungen an, die Brücke selbst nie. Hält die Schlange nach einem roten Nachtlauf, nennt die
+Karte Grund, rot gewordene Tests und Issue; „Nachtlauf freigeben“ fragt vorher nach (main bleibt rot) und entspricht
+`flotte nachtlauf --freigeben`. Bei `merge: mensch` im Adapter fehlt der Knopf: angedockt wird am Rechner.
+
 **Hinweis an die Mission (#300), nur mit PIN:** Unter jeder Karte einer Mission, die läuft, wartet, geparkt
 oder blockiert ist oder im Pull Request steht, öffnet „› Hinweis an die Mission“ ein Feld, etwa für „Node ist
 jetzt 24.23.0“. Der Mikrofon-Knopf diktiert mit der Spracherkennung des Browsers (Deutsch, Zwischenergebnisse

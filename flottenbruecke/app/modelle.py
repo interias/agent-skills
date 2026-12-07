@@ -10,7 +10,7 @@ from pydantic import BaseModel, BeforeValidator, Field, ValidationError, model_v
 
 EpicStufe = Literal['wartend', 'laeuft', 'frage', 'pr', 'gemergt', 'nacharbeit', 'fertig', 'rest_offen', 'blockiert', 'abgebrochen']
 # the actions that exclude each other until the driver fetches them: the last one of a group counts (#61)
-HANDLUNG_GRUPPE = {'einreihen': 'halt', 'aufgeben': 'halt', 'pausieren': 'pause', 'fortsetzen': 'pause', 'prioritaet': 'prioritaet', 'aufnehmen': 'aufnehmen', 'widerruf': 'widerruf', 'einstellen': 'einstellen', 'merge': 'merge', 'triage': 'triage', 'triage-antwort': 'triage-antwort', 'triage-widerruf': 'triage-widerruf', 'schnitt-widerruf': 'schnitt-widerruf', 'einspielen': 'einspielen', 'konto_anlegen': 'konto_anlegen', 'konto_deaktivieren': 'konto_aktiv', 'konto_aktivieren': 'konto_aktiv', 'konto_anmelden': 'konto_anmelden', 'forge_verknuepfen': 'forge_verknuepfen', 'projekt_hinzufuegen': 'projekt_hinzufuegen', 'projekt_entfernen': 'projekt_entfernen', 'erledigt': 'erledigt', 'lern_issue': 'lern_issue', 'hinweis': 'hinweis', 'bald-antwort': 'bald-antwort'}
+HANDLUNG_GRUPPE = {'einreihen': 'halt', 'aufgeben': 'halt', 'pausieren': 'pause', 'fortsetzen': 'pause', 'prioritaet': 'prioritaet', 'aufnehmen': 'aufnehmen', 'widerruf': 'widerruf', 'einstellen': 'einstellen', 'merge': 'merge', 'triage': 'triage', 'triage-antwort': 'triage-antwort', 'triage-widerruf': 'triage-widerruf', 'schnitt-widerruf': 'schnitt-widerruf', 'einspielen': 'einspielen', 'konto_anlegen': 'konto_anlegen', 'konto_deaktivieren': 'konto_aktiv', 'konto_aktivieren': 'konto_aktiv', 'konto_anmelden': 'konto_anmelden', 'forge_verknuepfen': 'forge_verknuepfen', 'projekt_hinzufuegen': 'projekt_hinzufuegen', 'projekt_entfernen': 'projekt_entfernen', 'erledigt': 'erledigt', 'lern_issue': 'lern_issue', 'hinweis': 'hinweis', 'bald-antwort': 'bald-antwort', 'andocken': 'andocken', 'nachtlauf_freigeben': 'nachtlauf_freigeben'}
 # #126: the longest folder path of projekt_hinzufuegen (the classic Windows limit)
 PROJEKT_ORDNER_MAX = 260
 # #300: a hint of the person to a mission, as the run gets it
@@ -353,6 +353,27 @@ class Hinweis(BaseModel):
     uebergeben: str | None = Field(None, max_length=40)
 
 
+class AndockGate(BaseModel):
+    # the last gate block of the PR (quelle pr: its description; treiber: the driver's own run) with base and head
+    basis: str = Field(pattern=r'^[0-9a-f]{7,40}$')
+    head: str | None = Field(None, pattern=r'^[0-9a-f]{7,40}$')
+    gruen: bool
+    quelle: Literal['pr', 'treiber']
+    zeit: str | None = Field(None, max_length=40)
+
+
+class AndockBereit(BaseModel):
+    """#304, only in stufe pr: what the card "Andocken" shows, and whether the driver docks this PR on a click now (bar; else grund)."""
+
+    bar: bool
+    grund: str | None = Field(None, max_length=300)
+    # when the person ordered the docking of this PR; it docks with the queue
+    angewiesen: str | None = Field(None, max_length=40)
+    # what the last FLOTTE-ENDE leaves open
+    offen: str | None = Field(None, max_length=1500)
+    gate: AndockGate | None = None
+
+
 class Epic(BaseModel):
     nr: int
     titel: str = Field('', max_length=300)
@@ -405,6 +426,8 @@ class Epic(BaseModel):
     rest: list[Rest] = Field([], max_length=200)
     # #300: the person's hints the driver holds, newest last; an older driver has none
     hinweise: list[Hinweis] = Field([], max_length=20)
+    # #304: the card "Andocken" of a PR waiting to dock; an older driver has none
+    andockbereit: AndockBereit | None = None
 
 
 class Fenster(BaseModel):
@@ -839,6 +862,8 @@ class Bericht(BaseModel):
     hinweisAnnahme: bool = False
     # #302: the driver takes the action bald-antwort (the answer to a step of the admiral's); an older one does not
     baldAntwortAnnahme: bool = False
+    # #304: the driver takes andocken and nachtlauf_freigeben; an older one does not
+    andockAnnahme: bool = False
 
 
 # ---- Werft (#90, agent-skills/ADR-0005): the report of the Werft of a machine and the actions of the person for it
@@ -1013,7 +1038,7 @@ class Handlung(BaseModel):
     forge: str = Field(max_length=200)
     # the epic; triage-antwort and triage-widerruf: the ticket; schnitt-widerruf: the mission; einstellen, triage and einspielen: 0
     epic: int
-    art: Literal['einreihen', 'aufgeben', 'widerruf', 'einstellen', 'aufnehmen', 'pausieren', 'fortsetzen', 'prioritaet', 'merge', 'triage', 'triage-antwort', 'triage-widerruf', 'schnitt-widerruf', 'einspielen', 'konto_anlegen', 'konto_deaktivieren', 'konto_aktivieren', 'konto_anmelden', 'forge_verknuepfen', 'projekt_hinzufuegen', 'projekt_entfernen', 'erledigt', 'lern_issue', 'hinweis', 'bald-antwort']
+    art: Literal['einreihen', 'aufgeben', 'widerruf', 'einstellen', 'aufnehmen', 'pausieren', 'fortsetzen', 'prioritaet', 'merge', 'triage', 'triage-antwort', 'triage-widerruf', 'schnitt-widerruf', 'einspielen', 'konto_anlegen', 'konto_deaktivieren', 'konto_aktivieren', 'konto_anmelden', 'forge_verknuepfen', 'projekt_hinzufuegen', 'projekt_entfernen', 'erledigt', 'lern_issue', 'hinweis', 'bald-antwort', 'andocken', 'nachtlauf_freigeben']
     # widerruf: the decision (its nr and zeit); triage-antwort: the question (nr, seit); triage-widerruf: the decision (seit = its zeit)
     nr: int | None = None
     seit: str | None = Field(None, max_length=40)
@@ -1060,6 +1085,16 @@ class Handlung(BaseModel):
             # #300: the person's words to a mission, unchanged to the run at its next turn
             if self.epic < 1 or not self.text or len(self.text) > HINWEIS_MAX:
                 raise ValueError(f'Hinweis: eine Mission und 1–{HINWEIS_MAX} Zeichen')
+            self.nr, self.seit = None, None
+        elif self.art == 'andocken':
+            # #304: exactly this PR of the mission; the bridge checks it against the report, the driver again
+            if self.epic < 1 or not re.fullmatch(r'[1-9][0-9]{0,8}', self.text or ''):
+                raise ValueError('Andocken: eine Mission und die Nummer ihres PRs')
+            self.nr, self.seit = None, None
+        elif self.art == 'nachtlauf_freigeben':
+            # #304: the halt the card showed (its seit), the mission of the card or 0
+            if self.epic < 0 or not self.text or len(self.text) > 40:
+                raise ValueError('Nachtlauf freigeben: seit des Halts')
             self.nr, self.seit = None, None
         elif self.art == 'bald-antwort':
             # #302: the answer to a step of the admiral's: its id, the letters chosen and/or free text; the bridge checks it against the report
