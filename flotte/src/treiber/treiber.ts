@@ -2426,7 +2426,7 @@ Dein Schritt bald: ${a.mensch_spaeter}${wahl}` : text);
       r.fehler
         ? `Einspielen gescheitert: ${r.fehler}; Treiber mit derselben Kommandozeile neu gestartet, Stand ${kurz(this.skillStand?.commit)}, ${HERKUNFT_BRUECKE}`
         : r.auf === r.von
-          ? `Stand ${kurz(r.auf)} war schon eingespielt; Treiber mit derselben Kommandozeile neu gestartet, ${HERKUNFT_BRUECKE}`
+          ? `Stand ${kurz(r.auf)} war schon eingespielt${r.bruecke === 'gebaut' ? ', Brücke neu gebaut' : ''}; Treiber mit derselben Kommandozeile neu gestartet, ${HERKUNFT_BRUECKE}`
           : `Neuer Stand eingespielt: ${kurz(r.von)} → ${kurz(r.auf)}${r.datum ? ` (${r.datum})` : ''}, ${bruecke}; Treiber mit derselben Kommandozeile neu gestartet, ${HERKUNFT_BRUECKE}`,
     );
   }
