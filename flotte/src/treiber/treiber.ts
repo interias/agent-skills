@@ -10,7 +10,7 @@ import { dirname, join, resolve } from 'node:path';
 import { aufrufen, aufrufenAsync, type AsyncAufrufer, type Aufrufer } from '../aufruf.ts';
 import { type Adapter, adapterAus, belege, type EpicBild, freigegebene, sammle } from '../werkzeuge/belegung.ts';
 import { aktiveAuswahl, KONTEN_DATEI, kontenTafel, kontoAus, kurzname, liesKonten } from '../werkzeuge/konten.ts';
-import { anmeldung, konten as kontenBefehl, type KontenWelt } from '../befehle/konten.ts';
+import { anmeldeEnde, anmeldung, konten as kontenBefehl, type KontenWelt } from '../befehle/konten.ts';
 import { forgeStatus, type ForgeStatus, type ForgeWelt, verknuepfen } from '../befehle/forge.ts';
 import { hinzufuegen as projektHinzufuegen, klonAngebot, offeneSchluessel, type ProjektWelt } from '../befehle/projekt.ts';
 import { type EndeBlock, type FrageBlock, leseBlock, type MenschSchritt, nurBuchstaben, type Option } from '../werkzeuge/bloecke.ts';
@@ -1132,6 +1132,8 @@ class Treiber {
     this.ereignis(null, `Verbrauch ${this.kontoName(k)} ${b.alterMin === null ? 'unbekannt' : `${b.alterMin} min alt`}: Mini-Lauf ${r.verbrauch ? 'lieferte einen frischen Wert' : `ohne Wert (${r.fehler ?? 'kein rate_limit_event'})`}`);
     // a ping the account's limit, throttle or login ended says the account has no room: red, no last value
     if (!r.verbrauch && (r.fehler === 'limit' || r.fehler === 'drossel' || r.fehler === 'anmeldung')) {
+      // #309: a ping stopped at the sign-in marks the account like a run did, until its credentials change
+      if (r.fehler === 'anmeldung') this.abgemeldet.set(resolve(k), this.w.jetzt());
       this.bewertung.set(k, { ...this.bewerten(k), stufe: 'rot', grund: `Mini-Lauf endete mit ${r.fehler}` });
       return;
     }
@@ -2551,6 +2553,18 @@ Dein Schritt bald: ${a.mensch_spaeter}${wahl}` : text);
     }
   }
 
+  /**
+   * #309: the account is known to be signed out: Claude Code marked its sign-in ended, or a run or ping of it
+   * stopped at the sign-in and its credentials have not changed since. A missing file alone is no evidence here.
+   */
+  kontoAbgemeldet(dir: string): boolean {
+    if (anmeldeEnde(dir)?.beendet) return true;
+    const weg = this.abgemeldet.get(resolve(dir));
+    if (weg === undefined) return false;
+    const datei = join(dir, '.credentials.json');
+    return !existsSync(datei) || statSync(datei).mtimeMs < weg;
+  }
+
   /** konten.json for the bridge: aktiv and the sign-in without a call (#94 decision 3); a run stopped at the sign-in counts until the credentials change */
   kontenListe(): Bericht['kontenListe'] {
     const w = this.kontenWelt;
@@ -2560,9 +2574,9 @@ Dein Schritt bald: ${a.mensch_spaeter}${wahl}` : text);
         .map((k) => {
           let a: string = anmeldung(k, w, false);
           const dir = kontoAus(k.nr, kontenTafel(w.datei), w.heim);
-          const weg = this.abgemeldet.get(resolve(dir));
-          if (a === 'angemeldet' && weg !== undefined && statSync(join(dir, '.credentials.json')).mtimeMs < weg) a = 'nicht angemeldet';
-          return { nr: Number(k.nr), name: k.name.slice(0, 60), farbe: /^#[0-9A-Fa-f]{6}$/.test(k.farbe) ? k.farbe : '#D97757', aktiv: k.aktiv, anmeldung: a };
+          if (a === 'angemeldet' && this.kontoAbgemeldet(dir)) a = 'nicht angemeldet';
+          const bis = anmeldeEnde(dir)?.bis ?? null;
+          return { nr: Number(k.nr), name: k.name.slice(0, 60), farbe: /^#[0-9A-Fa-f]{6}$/.test(k.farbe) ? k.farbe : '#D97757', aktiv: k.aktiv, anmeldung: a, anmeldungBis: bis === null ? null : new Date(bis).toISOString() };
         });
     } catch {
       return null;
@@ -3944,6 +3958,7 @@ Herkunft: ${HERKUNFT_BRUECKE}`);
       pausiert: ep.pausiert ?? null,
       limitBis: ep.limitBis ?? null,
       ramHalt: this.ramBremse.halt && !prozess,
+      kontoAbgemeldet: !prozess && ep.konto && this.kontoAbgemeldet(ep.konto) ? this.kontoName(ep.konto) : null,
       schlangePlatz: this.z.schlange.includes(nr) ? this.z.schlange.indexOf(nr) + 1 : null,
       schlangeSeit: this.z.schlange.includes(nr) ? (ep.schlangeSeit ?? null) : null,
       andockpruefung: ep.gateSeit ?? null,
@@ -4527,9 +4542,7 @@ Herkunft: ${HERKUNFT_BRUECKE}`);
       return `${um}: ${laeuft ? `die Prüfung von ${this.z.mainRot.basis} läuft schon, ihr Ergebnis kommt von selbst` : `${this.z.mainRot.basis} ließ sich gerade nicht prüfen, der Treiber versucht es wieder`}.`;
     }
     if (u.art === 'anmeldung' && ep.konto && /nicht angemeldet/.test(u.kurz)) {
-      const weg = this.abgemeldet.get(resolve(ep.konto));
-      const datei = join(ep.konto, '.credentials.json');
-      const da = existsSync(datei) && (weg === undefined || statSync(datei).mtimeMs >= weg);
+      const da = existsSync(join(ep.konto, '.credentials.json')) && !this.kontoAbgemeldet(ep.konto);
       return da ? null : `${um}: ${this.kontoName(ep.konto)} ist noch nicht angemeldet.`;
     }
     if (u.art === 'pr' && ep.pr && /geschlossen/.test(u.kurz)) {

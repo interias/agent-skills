@@ -269,7 +269,7 @@ export interface Bericht {
   nachtlauf?: BerichtNachtlauf | null;
   konten: { konto: string; stufe: string; fuenf: BerichtFenster | null; woche: BerichtFenster | null; vorsprung: number | null; alterMin: number | null; grund?: string; missionen?: BerichtKontoMission[] }[];
   /** #95: the accounts of konten.json with aktiv and sign-in, never a path; null when the file cannot be read */
-  kontenListe?: { nr: number; name: string; farbe: string; aktiv: boolean; anmeldung: string | null }[] | null;
+  kontenListe?: { nr: number; name: string; farbe: string; aktiv: boolean; anmeldung: string | null; anmeldungBis?: string | null }[] | null;
   /** #125: the forge of the project linked at this machine: state and account name, never a token; null before the first check */
   forgeStatus?: { art: 'github' | 'gitea'; forge: string; angemeldet: boolean; konto: string | null; rechte: 'ok' | 'fehlt' | null; treiber: boolean } | null;
   /** #126: the driver fetches projekt_hinzufuegen and projekt_entfernen */

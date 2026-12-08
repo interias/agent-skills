@@ -81,6 +81,13 @@
 
   // #96: the accounts of konten.json with their buttons; the sign-in itself happens at the machine
   const ANMELDUNG = { angemeldet: 'angemeldet', 'nicht angemeldet': 'nicht angemeldet', 'ordner fehlt': 'Ordner fehlt', unklar: 'unklar' };
+  // #309: the end of a sign-in, yellow three days before it; after it the account has to be signed in again
+  const anmeldungBis = (bis) => {
+    const t = bis ? Date.parse(bis) : NaN;
+    if (Number.isNaN(t)) return '';
+    const tag = new Date(t).toLocaleDateString('de-DE', { day: 'numeric', month: 'numeric' });
+    return t - Date.now() < 3 * 86400_000 ? ` ${marke('gelb', `läuft ab am ${tag}`)}` : ` <span class="mr-leer">bis ${esc(tag)}</span>`;
+  };
   const wartetAufRechner = (h) => (h ? `<span class="mr-wartet">${h.art === 'konto_anmelden' ? 'Anmelden' : h.art === 'konto_anlegen' ? 'Anlegen' : h.art === 'konto_aktivieren' ? 'Aktivieren' : 'Deaktivieren'} wartet auf den Rechner${h.abgeholt ? ' · abgeholt' : ''}</span>` : '');
 
   // one card per account: the tanks the drivers report (by "Konto <nr>") and the entry of konten.json together
@@ -100,7 +107,7 @@
     const wertAlter = !tank ? '' : `<span class="mr-leer">${k.alterMin != null ? `Wert ${Math.round(k.alterMin)} min alt` : 'Alter nicht gemeldet'}${k.veraltet ? ' · Treiber still' : ''}</span>`;
     const bremse = !tank ? nichts() : k.stufe === 'gruen' ? `${marke('gruen', 'keine')} ${wertAlter}` : `${marke(k.stufe, STUFE[k.stufe] ?? k.stufe)} ${k.grund ? esc(k.grund) : nichts('Grund')} ${wertAlter}`;
     const anm = e?.anmeldung ?? k.anmeldung;
-    const anmeldung = anm ? marke(anm === 'angemeldet' ? 'gruen' : 'rot', ANMELDUNG[anm] ?? anm) : nichts();
+    const anmeldung = anm ? `${marke(anm === 'angemeldet' ? 'gruen' : 'rot', ANMELDUNG[anm] ?? anm)}${anm === 'angemeldet' ? anmeldungBis(e?.anmeldungBis) : ''}` : nichts();
     const zu = !t.pin || e?.handlung ? ' disabled' : '';
     const knoepfe = e
       ? `<div class="knoepfe">${e.anmeldung === 'angemeldet' ? '' : `<button type="button" class="knopf haupt klein" data-konto="konto_anmelden"${zu}>Am Rechner anmelden</button>`}<button type="button" class="knopf zweit klein" data-konto="${e.aktiv ? 'konto_deaktivieren' : 'konto_aktivieren'}"${zu}>${e.aktiv ? 'Deaktivieren' : 'Aktivieren'}</button><span class="status" role="status">${wartetAufRechner(e.handlung)}</span></div>`

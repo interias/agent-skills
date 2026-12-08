@@ -15,6 +15,7 @@ import { existsSync, rmSync } from 'node:fs';
 import { kurzname } from '../src/werkzeuge/konten.ts';
 import { flotteDir, leer, lebt, neuesEpic, schreibe as schreibeZustand, startZeit } from '../src/werkzeuge/zustand.ts';
 import { liesMessungen } from '../src/werkzeuge/prognose.ts';
+import { schreibe as schreibeVerbrauch } from '../src/werkzeuge/verbrauch.ts';
 import { spawn } from 'node:child_process';
 import { antwortenAusJson, antwortZeile, type Bericht, type BrueckenAntwort, type BrueckenHandlung, handlungenAusJson } from '../src/treiber/bruecke.ts';
 import { wahlAus } from '../src/treiber/admiral.ts';
@@ -2866,7 +2867,7 @@ describe('Konten über die Brücke (#95)', () => {
   it('each action once, also when the acknowledgement is lost; the report carries aktiv and the sign-in, never a path', async () => {
     const t = aufbau();
     const k = kontenWelt(t);
-    writeFileSync(join(t.konten[0], '.credentials.json'), 'GEHEIM');
+    writeFileSync(join(t.konten[0], '.credentials.json'), JSON.stringify({ claudeAiOauth: { accessToken: 'GEHEIM', refreshTokenExpiresAt: Date.parse('2026-12-17T15:00:00Z') } }));
     const liste: Wunsch[] = [{ epic: 0, art: 'konto_anlegen', text: 'Drei' }, { epic: 2, art: 'konto_deaktivieren' }, { epic: 1, art: 'konto_anmelden' }];
     const b = await attrappe(() => null, { handlung: () => liste.shift() ?? null, handlungDoppelt: true });
     try {
@@ -2881,12 +2882,34 @@ describe('Konten über die Brücke (#95)', () => {
       expect(existsSync(t.konten[1])).toBe(true);
       const letzter = b.berichte.at(-1)!;
       expect(letzter.kontenListe).toEqual([
-        { nr: 1, name: 'Konto 1', farbe: '#112233', aktiv: true, anmeldung: 'angemeldet' },
-        { nr: 2, name: 'Konto 2', farbe: '#112233', aktiv: false, anmeldung: 'nicht angemeldet' },
-        { nr: 3, name: 'Drei', farbe: '#D97757', aktiv: true, anmeldung: 'nicht angemeldet' },
+        { nr: 1, name: 'Konto 1', farbe: '#112233', aktiv: true, anmeldung: 'angemeldet', anmeldungBis: '2026-12-17T15:00:00.000Z' },
+        { nr: 2, name: 'Konto 2', farbe: '#112233', aktiv: false, anmeldung: 'nicht angemeldet', anmeldungBis: null },
+        { nr: 3, name: 'Drei', farbe: '#D97757', aktiv: true, anmeldung: 'nicht angemeldet', anmeldungBis: null },
       ]);
       expect(JSON.stringify(letzter)).not.toContain('GEHEIM');
       expect(JSON.stringify(letzter.kontenListe)).not.toContain(basename(t.konten[0]));
+    } finally {
+      await b.zu();
+    }
+  }, T);
+
+  it('#309: a ping stopped at the sign-in reports its account as not signed in, until its credentials change', async () => {
+    const t = aufbau({ verbrauch: [0.1, 0.1] });
+    kontenWelt(t);
+    const [konto, admiralKonto] = t.konten;
+    for (const k of t.konten) writeFileSync(join(k, '.credentials.json'), '{}');
+    // the admiral account's value is stale when the run's turn ends: the driver pings it before the question block
+    const melde = t.welt.melde;
+    t.welt.melde = (zeile) => {
+      melde(zeile);
+      if (/Zug zu Ende/.test(zeile)) schreibeVerbrauch(admiralKonto, { zeit: Date.now() - 40 * 60_000, fuenf: { anteil: 0.1, reset: Date.now() + 3 * 3_600_000 }, sieben: { anteil: 0.1, reset: Date.now() + 5 * 86_400_000 } });
+    };
+    const buch = drehbuch([lauf(3, [{ warte: 400 }, { text: frage(3, 'tor', [{ betrifft: 'Lauf' }]) }]), { wenn: '^FLOTTE-PING', schritte: [{ text: 'Failed to authenticate: OAuth session expired', fehler: true }], exit: 1 }, admiral(3, [{ nr: 1, antwort: 'A', beim_menschen: false }]), lauf(3, [{ text: ende(3, 13) }])]);
+    const b = await attrappe(() => null);
+    try {
+      const z = await fahre(t.einstellung(buch, [3], { konten: [konto], admiralKonto, bruecke: b.url }), t.welt);
+      expect(z.ereignisse.some((x) => /Verbrauch Admiral-Konto .*Mini-Lauf ohne Wert \(anmeldung\)/.test(x.text))).toBe(true);
+      expect(b.berichte.at(-1)!.kontenListe?.map((k) => [k.nr, k.anmeldung])).toEqual([[1, 'angemeldet'], [2, 'nicht angemeldet']]);
     } finally {
       await b.zu();
     }

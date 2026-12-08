@@ -43,6 +43,8 @@ export interface LageEingang {
   limitBis: string | null;
   /** the RAM brake holds new turns */
   ramHalt: boolean;
+  /** #309: the account of the mission is signed out (its name); nothing runs there until the person signs it in */
+  kontoAbgemeldet?: string | null;
   /** position in the merge queue (1 = head), null outside */
   schlangePlatz: number | null;
   schlangeSeit: string | null;
@@ -192,6 +194,7 @@ function grundLage(e: LageEingang): Lage {
     }
     return l('arbeitet', `${e.stufe === 'nacharbeit' ? 'Nacharbeit' : 'Orchestrierung'}${e.schritt ? `: ${e.schritt}` : ''}`);
   }
+  if (e.kontoAbgemeldet) return l('wartet_auf_dich', `${e.kontoAbgemeldet} ist nicht angemeldet, weiter sobald es angemeldet ist`, null, { text: `${e.kontoAbgemeldet} am Rechner anmelden (Maschinenraum › Betrieb › Konten › Am Rechner anmelden)`, ziel: 'issue' });
   if (e.limitBis && Date.parse(e.limitBis) > e.jetzt) return l('wartet', `Limit, weiter um ${uhr(e.limitBis)}${e.notiz.includes('429') ? ' (429)' : ''}`);
   if (/^wartet auf .+: Limit/.test(e.notiz)) return l('wartet', e.notiz.replace(/^wartet auf /, 'Limit auf ').replace(/: Limit erreicht: .*$/s, ', weiter sobald es Luft hat'));
   if (e.ramHalt || e.notiz === 'wartet auf RAM ok') return l('wartet', 'Speicher knapp, weiter sobald RAM ok');

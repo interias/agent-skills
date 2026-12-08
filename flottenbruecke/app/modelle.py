@@ -445,6 +445,8 @@ class KontoEintrag(BaseModel):
     aktiv: bool
     # from `flotte konten pruefen`; None: not checked yet
     anmeldung: Literal['angemeldet', 'nicht angemeldet', 'ordner fehlt', 'unklar'] | None = None
+    # #309: when the sign-in ends (ISO); None: unknown or an older driver
+    anmeldungBis: str | None = Field(None, max_length=40)
 
 
 class KlonAngebot(BaseModel):

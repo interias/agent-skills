@@ -181,3 +181,11 @@ describe('Tag H: das Gate aus seinen Logs', () => {
     expect(gateStand([wt], jetzt + GATE_STILL_MS)).toBeNull();
   });
 });
+
+describe('#309: Konto der Mission abgemeldet', () => {
+  it('a mission without a process on a signed-out account waits for the person, before the RAM brake and the limit', () => {
+    const x = lageVon(basis({ prozess: false, ramHalt: true, limitBis: new Date(JETZT + 60_000).toISOString(), kontoAbgemeldet: 'Konto 2' }));
+    expect(x).toMatchObject({ etikett: 'wartet_auf_dich', satz: 'Konto 2 ist nicht angemeldet, weiter sobald es angemeldet ist', deinSchritt: { text: expect.stringContaining('Konto 2 am Rechner anmelden'), ziel: 'issue' } });
+    expect(lageVon(basis({ prozess: false, ramHalt: true }))).toMatchObject({ etikett: 'wartet', satz: 'Speicher knapp, weiter sobald RAM ok' });
+  });
+});

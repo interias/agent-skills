@@ -1,10 +1,10 @@
 // flotte konten liste|anlegen|deaktivieren|aktivieren|anmelden|pruefen (#94, #95). Works on konten.json only:
 // anlegen creates the folder ~/.claude-arbeitspferd-<n> and never one that exists, deaktivieren never
-// deletes a folder. The sign-in stays with the person at the machine (`claude`, `/login`); pruefen only
-// looks whether .credentials.json exists, never reads it, and asks Haiku once with CLAUDE_CONFIG_DIR.
+// deletes a folder. The sign-in stays with the person at the machine (`claude`, `/login`); pruefen looks
+// whether .credentials.json exists and has not ended (anmeldeEnde, #309), then asks Haiku once with CLAUDE_CONFIG_DIR.
 
 import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { aufrufen, type Aufrufer, pwshPfad } from '../aufruf.ts';
@@ -30,11 +30,25 @@ const wert = (argv: string[], name: string) => {
   return i >= 0 ? argv[i + 1] : undefined;
 };
 
-/** The sign-in of one account: the credentials file only by its existence, then one short Haiku call (`aufruf`; the driver goes without, #94 decision 3). */
+/**
+ * #309: the end of an account's sign-in from .credentials.json: `bis` its refresh token's end (epoch ms), `beendet`
+ * when Claude Code marked it ended (`loginEnded`). Only these two fields are taken, never a token; null without a readable file.
+ */
+export function anmeldeEnde(dir: string): { bis: number | null; beendet: boolean } | null {
+  try {
+    const o = JSON.parse(readFileSync(join(dir, '.credentials.json'), 'utf8'))?.claudeAiOauth;
+    const bis = typeof o?.refreshTokenExpiresAt === 'number' && o.refreshTokenExpiresAt > 0 ? o.refreshTokenExpiresAt : null;
+    return { bis, beendet: typeof o?.loginEnded === 'string' && o.loginEnded !== '' };
+  } catch {
+    return null;
+  }
+}
+
+/** The sign-in of one account: the credentials file by its existence and its end (#309), then one short Haiku call (`aufruf`; the driver goes without, #94 decision 3). */
 export function anmeldung(k: Konto, w: KontenWelt, aufruf = true): Anmeldung {
   const dir = kontoAus(k.nr, kontenTafel(w.datei), w.heim);
   if (!existsSync(dir)) return 'ordner fehlt';
-  if (!existsSync(join(dir, '.credentials.json'))) return 'nicht angemeldet';
+  if (!existsSync(join(dir, '.credentials.json')) || anmeldeEnde(dir)?.beendet) return 'nicht angemeldet';
   if (!aufruf) return 'angemeldet';
   const r = w.aufrufer(w.claude ?? process.env.FLOTTE_CLAUDE ?? 'claude', ['-p', '--model', 'haiku', 'Antworte nur mit ok.'], { env: { ...process.env, CLAUDE_CONFIG_DIR: dir } });
   if (r.code === 0) return 'angemeldet';
