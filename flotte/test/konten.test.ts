@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Aufrufer } from '../src/aufruf.ts';
-import { konten, type KontenWelt } from '../src/befehle/konten.ts';
+import { anmeldeEnde, konten, type KontenWelt } from '../src/befehle/konten.ts';
 import { aktiveAuswahl, kontenTafel, kontoAus, liesKonten, STANDARD_KONTEN } from '../src/werkzeuge/konten.ts';
 
 function welt(aufrufer?: Aufrufer): KontenWelt & { aufrufe: { args: string[]; dir: string | undefined }[] } {
@@ -65,7 +65,7 @@ describe('#94 konten.json', () => {
     expect(() => konten(['deaktivieren', '9'], w)).toThrow(/Konto 9 ist nicht bekannt/);
   });
 
-  it('pruefen: a missing credentials file means not signed in, without a call; never reads the file', () => {
+  it('pruefen: a missing credentials file means not signed in, without a call; never passes its content on', () => {
     const w = welt();
     for (const d of ['.claude', '.claude-arbeitspferd']) mkdirSync(join(w.heim, d), { recursive: true });
     writeFileSync(join(w.heim, '.claude', '.credentials.json'), 'GEHEIM');
@@ -90,6 +90,21 @@ describe('#94 konten.json', () => {
     }
     const r = konten(['pruefen', '1', '2'], w) as { konten: { nr: string; anmeldung: string }[] };
     expect(r.konten.map((k) => k.anmeldung)).toEqual(['nicht angemeldet', 'unklar']);
+  });
+
+  it('#309: a sign-in Claude Code marked ended is none, without a call; only its end and the mark are read', () => {
+    const w = welt();
+    for (const d of ['.claude', '.claude-arbeitspferd']) mkdirSync(join(w.heim, d), { recursive: true });
+    const bis = Date.parse('2026-12-17T15:00:00Z');
+    writeFileSync(join(w.heim, '.claude', '.credentials.json'), JSON.stringify({ claudeAiOauth: { accessToken: 'GEHEIM', refreshTokenExpiresAt: bis } }));
+    writeFileSync(join(w.heim, '.claude-arbeitspferd', '.credentials.json'), JSON.stringify({ claudeAiOauth: { accessToken: '', refreshTokenExpiresAt: bis, loginEnded: 'time_limit' } }));
+    expect(anmeldeEnde(join(w.heim, '.claude'))).toEqual({ bis, beendet: false });
+    expect(anmeldeEnde(join(w.heim, '.claude-arbeitspferd'))).toEqual({ bis, beendet: true });
+    expect(anmeldeEnde(join(w.heim, '.claude-arbeitspferd-3'))).toBeNull();
+    const r = konten(['pruefen', '1', '2'], w) as { konten: { nr: string; anmeldung: string }[] };
+    expect(r.konten.map((k) => k.anmeldung)).toEqual(['angemeldet', 'nicht angemeldet']);
+    expect(w.aufrufe.map((a) => a.dir)).toEqual([join(w.heim, '.claude')]);
+    expect(JSON.stringify(r)).not.toContain('GEHEIM');
   });
 
   it('anmelden opens a terminal at the machine for the account, nothing else (#95)', () => {

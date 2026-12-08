@@ -74,7 +74,7 @@ def test_ohne_kontenliste_im_bericht_409(client, bericht):
 def test_bericht_traegt_anmeldestatus_ohne_geheimnis(client, bericht):
     assert client.post('/api/bericht', json=mit_konten(bericht)).status_code == 200
     p = client.get('/api/tafel').json()['projekte'][0]
-    assert p['kontenListe'] == KONTEN
+    assert p['kontenListe'] == [{**k, 'anmeldungBis': None} for k in KONTEN]
     falsch = mit_konten(bericht)
     falsch['kontenListe'][0]['anmeldung'] = 'sk-ant-irgendwas'
     assert client.post('/api/bericht', json=falsch).status_code == 422
@@ -87,3 +87,15 @@ def test_erledigt_nennt_das_konto_nicht_eine_mission(client, bericht):
     client.post(f"/api/handlungen/{h['id']}/quittung")
     x = next(x for x in client.get('/api/tafel').json()['erledigt'] if x.get('handlung') == 'konto_deaktivieren')
     assert (x['epic'], x['konto']) == (None, 2)
+
+
+def test_anmeldung_bis_auf_der_tafel(client, bericht):
+    """#309: the end of a sign-in comes through to the account card; an older driver without it stays valid."""
+    b = mit_konten(bericht)
+    b['kontenListe'][0]['anmeldungBis'] = '2026-12-17T15:00:00.000Z'
+    assert client.post('/api/bericht', json=b).status_code == 200
+    liste = {k['nr']: k for k in client.get('/api/tafel').json()['kontenListe']}
+    assert liste[1]['anmeldungBis'] == '2026-12-17T15:00:00.000Z'
+    assert liste[2].get('anmeldungBis') is None
+    b['kontenListe'][0]['anmeldungBis'] = 'x' * 41
+    assert client.post('/api/bericht', json=b).status_code == 422
