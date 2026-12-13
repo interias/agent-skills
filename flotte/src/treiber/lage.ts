@@ -43,6 +43,9 @@ export interface LageEingang {
   limitBis: string | null;
   /** the RAM brake holds new turns */
   ramHalt: boolean;
+  /** used memory in percent and the value from which the brake lets go */
+  ramProzent?: number | null;
+  ramAb?: number;
   /** #309: the account of the mission is signed out (its name); nothing runs there until the person signs it in */
   kontoAbgemeldet?: string | null;
   /** position in the merge queue (1 = head), null outside */
@@ -163,7 +166,7 @@ function grundLage(e: LageEingang): Lage {
     return l('wartet', e.notiz || `${pr} offen`);
   }
 
-  if (e.stufe === 'wartend') return l('wartet', e.notiz || 'bereit, wartet auf einen freien Platz');
+  if (e.stufe === 'wartend') return l('wartet', e.notiz || (e.ramHalt && e.ramProzent != null ? speicherKnapp(e) : 'bereit, wartet auf einen freien Platz'));
 
   // laeuft, nacharbeit, frage without open questions
   if (e.prozess) {
@@ -197,10 +200,12 @@ function grundLage(e: LageEingang): Lage {
   if (e.kontoAbgemeldet) return l('wartet_auf_dich', `${e.kontoAbgemeldet} ist nicht angemeldet, weiter sobald es angemeldet ist`, null, { text: `${e.kontoAbgemeldet} am Rechner anmelden (Maschinenraum › Betrieb › Konten › Am Rechner anmelden)`, ziel: 'issue' });
   if (e.limitBis && Date.parse(e.limitBis) > e.jetzt) return l('wartet', `Limit, weiter um ${uhr(e.limitBis)}${e.notiz.includes('429') ? ' (429)' : ''}`);
   if (/^wartet auf .+: Limit/.test(e.notiz)) return l('wartet', e.notiz.replace(/^wartet auf /, 'Limit auf ').replace(/: Limit erreicht: .*$/s, ', weiter sobald es Luft hat'));
-  if (e.ramHalt || e.notiz === 'wartet auf RAM ok') return l('wartet', 'Speicher knapp, weiter sobald RAM ok');
+  if (e.ramHalt || e.notiz === 'wartet auf RAM ok') return l('wartet', e.ramHalt && e.ramProzent != null ? speicherKnapp(e) : 'Speicher knapp, weiter sobald RAM ok');
   if (e.stufe === 'frage') return l('wartet', 'deine Antwort geht mit dem nächsten Zug an den Lauf');
   return l('wartet', e.notiz || (e.stufe === 'nacharbeit' ? 'Nacharbeit, nächster Zug folgt' : 'zwischen zwei Zügen'));
 }
+
+const speicherKnapp = (e: LageEingang) => `Speicher knapp (${Math.round(e.ramProzent!)} % belegt, weiter ab ${e.ramAb} %)`;
 
 /** the kind of a line for its time: label and the sentence without numbers that move (positions, counts, steps) */
 export const lageArt = (x: Lage) => `${x.etikett}|${x.satz.replace(/[:;].*$/s, '').replace(/\d+/g, '#')}`;

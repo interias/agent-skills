@@ -490,6 +490,9 @@ def erzeuge(e: Einstellung | None = None) -> FastAPI:
                 raise HTTPException(409, 'Dieser Treiber nimmt keine Hinweise an (älterer Stand).')
             if ep['stufe'] in ('gemergt', 'fertig', 'rest_offen') or ep.get('aufgegebenAm') or not ep.get('imEinsatz', True):
                 raise HTTPException(409, 'Die Mission ist nicht im Einsatz.')
+        elif h.art == 'ram_freigeben':
+            if not ep.get('ramGehalten'):
+                raise HTTPException(409, 'Die RAM-Bremse hält diese Mission gerade nicht.')
         elif h.art in ('pausieren', 'fortsetzen', 'prioritaet', 'merge'):
             if ep['stufe'] in ('gemergt', 'fertig') or ep.get('aufgegebenAm') or not ep.get('imEinsatz', True):
                 raise HTTPException(409, 'Die Mission ist nicht im Einsatz.')

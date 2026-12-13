@@ -15,7 +15,7 @@ const WORT = { ok: 'ok', warn: 'warn', hold: 'halt' };
 const PHASE = { implementer: 'Ingenieur', review: 'Erster Offizier', nachbesserung: 'Nachbesserung', merge: 'Andocken', abgebrochen: 'Prüfung abgebrochen' };
 const STUFE = { mechanisch: 'Mechanisch', standard: 'Standard', urteil: 'Urteil', 'urteil-hoch': 'Urteil hoch' };
 const PAKET = { fertig: 'fertig', laeuft: 'läuft', geparkt: 'geparkt (Frage)', blockiert: 'blockiert', zurueckgelassen: 'zurückgelassen', offen: 'offen' };
-const HANDLUNG = { einreihen: 'Neu einreihen', aufgeben: 'Aufgeben', widerruf: 'Widerruf', aufnehmen: 'Aufnehmen', pausieren: 'Pausieren', fortsetzen: 'Fortsetzen', prioritaet: 'Priorität', merge: 'Andocken', hinweis: 'Hinweis', andocken: 'Andocken', nachtlauf_freigeben: 'Nachtlauf freigeben' };
+const HANDLUNG = { einreihen: 'Neu einreihen', aufgeben: 'Aufgeben', widerruf: 'Widerruf', aufnehmen: 'Aufnehmen', pausieren: 'Pausieren', fortsetzen: 'Fortsetzen', prioritaet: 'Priorität', merge: 'Andocken', hinweis: 'Hinweis', andocken: 'Andocken', nachtlauf_freigeben: 'Nachtlauf freigeben', ram_freigeben: 'Trotzdem weiter' };
 // #112: how a mission merges (the key stays merge): the driver after the gate, or a person looks at every PR
 const ANDOCKEN = { automatisch: 'automatisch nach Andockprüfung', mensch: 'Mensch prüft jedes Andocken' };
 const andockenWort = (text) => (text ? ANDOCKEN[text] ?? text : 'zurück zum Vorschlag');
@@ -739,8 +739,22 @@ function lageHtml(x) {
   if (!l) return '';
   // the dot sticks to the last word: a wrapped line never starts with it
   const seit = datum(l.seit) ? `<span class="lage-seit">&nbsp;· ${zeitHtml(l.seit, 'seit {}')}</span>` : '';
-  return `<p class="lagez"><span class="etikett ${esc(l.etikett)}">${esc(ETIKETT[l.etikett] ?? l.etikett)}</span> <span class="satz">${esc(l.satz)}</span>${seit}</p>${deinSchrittHtml(x)}`;
+  return `<p class="lagez"><span class="etikett ${esc(l.etikett)}">${esc(ETIKETT[l.etikett] ?? l.etikett)}</span> <span class="satz">${esc(l.satz)}</span>${seit}</p>${ramHtml(x)}${deinSchrittHtml(x)}`;
 }
+
+// the RAM brake holds the mission: the person may let its next turn run anyway
+function ramHtml(x) {
+  if (x.ramHandlung) return angekommenHtml(x.ramHandlung, x, 'Trotzdem weiter');
+  if (!x.ramGehalten) return '';
+  return `<div class="knoepfe"><button type="button" class="knopf zweit" data-ram-frei data-forge="${esc(x.forge)}" data-nr="${esc(x.nr)}"${stand?.pin ? '' : ' disabled'}>Trotzdem weiter</button><span class="status"></span></div>`;
+}
+
+document.addEventListener('click', async (ev) => {
+  const knopf = ev.target.closest('[data-ram-frei]');
+  if (!knopf) return;
+  const box = knopf.closest('.knoepfe');
+  if (await senden('/api/handlung', { forge: knopf.dataset.forge, epic: Number(knopf.dataset.nr), art: 'ram_freigeben' }, box, box.querySelector('.status'))) await laden();
+});
 
 function deinSchrittHtml(x) {
   const d = x.lage?.deinSchritt;

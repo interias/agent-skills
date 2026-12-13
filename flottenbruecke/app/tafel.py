@@ -491,6 +491,8 @@ def tafel(projekte: list[dict], stufen_seit: dict, antworten: list[dict], jetzt:
                 # #300: the field "Hinweis an die Mission" and the hints of the person with their state
                 'hinweisBar': hinweis_bar(ep),
                 'hinweise': hinweise(ep),
+                'ramGehalten': bool(ep.get('ramGehalten')),
+                'ramHandlung': _handlung(offen_h.get((ep['nr'], 'ram_freigeben', None, None))),
             }
             if stufe in HALT and ep.get('aufgegebenAm'):
                 t = zeit(ep['aufgegebenAm'])
@@ -530,7 +532,7 @@ def tafel(projekte: list[dict], stufen_seit: dict, antworten: list[dict], jetzt:
                     erledigt.append({**karte, 'art': 'gemergt', 'zeit': t.isoformat()})
                 continue
             if stufe == 'wartend':
-                bereit.append({'forge': forge, 'repo': kurz, 'id': karte['id'], 'nr': nr, 'titel': ep.get('titel', ''), 'issueUrl': karte['issueUrl'], 'notiz': ep.get('notiz', ''), 'prio': bool(ep.get('prio')), 'prognose': ep.get('prognose'), 'pakete': karte['pakete'], 'entscheidungen': karte['entscheidungen'], 'pausiert': ep.get('pausiert'), 'lage': karte['lage'], 'aktiv': aktiv, 'forge': forge, 'hinweisBar': karte['hinweisBar'], 'hinweise': karte['hinweise']})
+                bereit.append({'forge': forge, 'repo': kurz, 'id': karte['id'], 'nr': nr, 'titel': ep.get('titel', ''), 'issueUrl': karte['issueUrl'], 'notiz': ep.get('notiz', ''), 'prio': bool(ep.get('prio')), 'prognose': ep.get('prognose'), 'pakete': karte['pakete'], 'entscheidungen': karte['entscheidungen'], 'pausiert': ep.get('pausiert'), 'lage': karte['lage'], 'aktiv': aktiv, 'forge': forge, 'hinweisBar': karte['hinweisBar'], 'hinweise': karte['hinweise'], 'ramGehalten': karte['ramGehalten'], 'ramHandlung': karte['ramHandlung']})
                 continue
             if stufe == 'pr':
                 rein = zeit(ep.get('schlangeSeit')) or seit_stufe

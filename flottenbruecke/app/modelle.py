@@ -10,7 +10,7 @@ from pydantic import BaseModel, BeforeValidator, Field, ValidationError, model_v
 
 EpicStufe = Literal['wartend', 'laeuft', 'frage', 'pr', 'gemergt', 'nacharbeit', 'fertig', 'rest_offen', 'blockiert', 'abgebrochen']
 # the actions that exclude each other until the driver fetches them: the last one of a group counts (#61)
-HANDLUNG_GRUPPE = {'einreihen': 'halt', 'aufgeben': 'halt', 'pausieren': 'pause', 'fortsetzen': 'pause', 'prioritaet': 'prioritaet', 'aufnehmen': 'aufnehmen', 'widerruf': 'widerruf', 'einstellen': 'einstellen', 'merge': 'merge', 'triage': 'triage', 'triage-antwort': 'triage-antwort', 'triage-widerruf': 'triage-widerruf', 'schnitt-widerruf': 'schnitt-widerruf', 'einspielen': 'einspielen', 'konto_anlegen': 'konto_anlegen', 'konto_deaktivieren': 'konto_aktiv', 'konto_aktivieren': 'konto_aktiv', 'konto_anmelden': 'konto_anmelden', 'forge_verknuepfen': 'forge_verknuepfen', 'projekt_hinzufuegen': 'projekt_hinzufuegen', 'projekt_entfernen': 'projekt_entfernen', 'erledigt': 'erledigt', 'lern_issue': 'lern_issue', 'hinweis': 'hinweis', 'bald-antwort': 'bald-antwort', 'andocken': 'andocken', 'nachtlauf_freigeben': 'nachtlauf_freigeben'}
+HANDLUNG_GRUPPE = {'einreihen': 'halt', 'aufgeben': 'halt', 'pausieren': 'pause', 'fortsetzen': 'pause', 'prioritaet': 'prioritaet', 'aufnehmen': 'aufnehmen', 'widerruf': 'widerruf', 'einstellen': 'einstellen', 'merge': 'merge', 'triage': 'triage', 'triage-antwort': 'triage-antwort', 'triage-widerruf': 'triage-widerruf', 'schnitt-widerruf': 'schnitt-widerruf', 'einspielen': 'einspielen', 'konto_anlegen': 'konto_anlegen', 'konto_deaktivieren': 'konto_aktiv', 'konto_aktivieren': 'konto_aktiv', 'konto_anmelden': 'konto_anmelden', 'forge_verknuepfen': 'forge_verknuepfen', 'projekt_hinzufuegen': 'projekt_hinzufuegen', 'projekt_entfernen': 'projekt_entfernen', 'erledigt': 'erledigt', 'lern_issue': 'lern_issue', 'hinweis': 'hinweis', 'bald-antwort': 'bald-antwort', 'andocken': 'andocken', 'nachtlauf_freigeben': 'nachtlauf_freigeben', 'ram_freigeben': 'ram_freigeben'}
 # #126: the longest folder path of projekt_hinzufuegen (the classic Windows limit)
 PROJEKT_ORDNER_MAX = 260
 # #300: a hint of the person to a mission, as the run gets it
@@ -413,6 +413,8 @@ class Epic(BaseModel):
     # #61: in the driver's deployment (an older driver: always); paused by the person since; the priority set on the bridge, None: the label's
     imEinsatz: bool = True
     pausiert: str | None = Field(None, max_length=40)
+    # the RAM brake holds the next start or turn; an older driver never says so
+    ramGehalten: bool = False
     prioritaet: Literal['hoch', 'normal'] | None = None
     # #112: how it merges now; an older driver has none (no switch then)
     merge: Andocken | None = None
@@ -1040,7 +1042,7 @@ class Handlung(BaseModel):
     forge: str = Field(max_length=200)
     # the epic; triage-antwort and triage-widerruf: the ticket; schnitt-widerruf: the mission; einstellen, triage and einspielen: 0
     epic: int
-    art: Literal['einreihen', 'aufgeben', 'widerruf', 'einstellen', 'aufnehmen', 'pausieren', 'fortsetzen', 'prioritaet', 'merge', 'triage', 'triage-antwort', 'triage-widerruf', 'schnitt-widerruf', 'einspielen', 'konto_anlegen', 'konto_deaktivieren', 'konto_aktivieren', 'konto_anmelden', 'forge_verknuepfen', 'projekt_hinzufuegen', 'projekt_entfernen', 'erledigt', 'lern_issue', 'hinweis', 'bald-antwort', 'andocken', 'nachtlauf_freigeben']
+    art: Literal['einreihen', 'aufgeben', 'widerruf', 'einstellen', 'aufnehmen', 'pausieren', 'fortsetzen', 'prioritaet', 'merge', 'triage', 'triage-antwort', 'triage-widerruf', 'schnitt-widerruf', 'einspielen', 'konto_anlegen', 'konto_deaktivieren', 'konto_aktivieren', 'konto_anmelden', 'forge_verknuepfen', 'projekt_hinzufuegen', 'projekt_entfernen', 'erledigt', 'lern_issue', 'hinweis', 'bald-antwort', 'andocken', 'nachtlauf_freigeben', 'ram_freigeben']
     # widerruf: the decision (its nr and zeit); triage-antwort: the question (nr, seit); triage-widerruf: the decision (seit = its zeit)
     nr: int | None = None
     seit: str | None = Field(None, max_length=40)
@@ -1171,7 +1173,7 @@ class Handlung(BaseModel):
             if self.epic < 1 or (self.text is not None and self.text not in STELLUNGEN):
                 raise ValueError('Andocken: eine Mission und automatisch, mensch oder nichts (zurück zum Vorschlag)')
             self.nr, self.seit = None, None
-        elif self.art in ('aufnehmen', 'pausieren', 'fortsetzen') and self.epic < 1:
+        elif self.art in ('aufnehmen', 'pausieren', 'fortsetzen', 'ram_freigeben') and self.epic < 1:
             raise ValueError('Diese Handlung braucht eine Mission')
         elif self.art not in BEZUG:
             self.nr, self.seit, self.text = None, None, None
