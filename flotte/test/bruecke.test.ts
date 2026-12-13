@@ -1352,6 +1352,22 @@ describe('Epics steuern über die Brücke (#61)', () => {
     }
   }, T);
 
+  it('D6: the person releases the RAM brake on the bridge: the held mission starts although the brake holds', async () => {
+    const t = aufbau({ ram: [JSON.stringify({ level: 'warn', percent_used: 82, free_gb: 11 })] });
+    const b = await attrappe(() => null, { handlung: (x) => (x.epics.find((e) => e.nr === 3)?.ramGehalten ? { epic: 3, art: 'ram_freigeben' } : null) });
+    try {
+      const buch = drehbuch([lauf(3, [{ text: ende(3, 13) }])]);
+      const z = await fahre(t.einstellung(buch, [3], { bruecke: b.url }), t.welt);
+      expect(z.epics['3']).toMatchObject({ stufe: 'fertig', ramFrei: null });
+      expect(z.bremse).toMatchObject({ ramHalt: true });
+      expect(index(t.p.meldungen, /^#3 Mission #3: RAM-Bremse freigegeben/)).toBeLessThan(index(t.p.meldungen, /^#3 Lauf gestartet/));
+      const gehalten = b.berichte.flatMap((x) => x.epics).find((e) => e.nr === 3 && e.ramGehalten)!;
+      expect(gehalten.lage!.satz).toBe('Speicher knapp (82 % belegt, weiter ab 70 %)');
+    } finally {
+      await b.zu();
+    }
+  }, T);
+
   it('pausieren a waiting epic: it does not start until fortsetzen; the report shows the pause', async () => {
     const t = aufbau();
     const b = await attrappe(() => null, {

@@ -326,6 +326,8 @@ export interface FlottenEpic extends EpicZustand {
    * continuation) and when the admiral did (his next call for this mission); null: not yet
    */
   hinweise?: { text: string; zeit: string; lauf: string | null; admiral: string | null }[];
+  /** the person released the RAM brake on the bridge (since, ISO): holds no longer for the next start or continuation */
+  ramFrei?: string | null;
   /** the limit of packages at once changed on the bridge (#60), handed to the run when it is continued */
   grenze?: number;
   /**
@@ -1213,8 +1215,14 @@ class Treiber {
     return { programm: this.e.programm, programmArgs: this.e.programmArgs };
   }
 
-  darfFortsetzen(konto: string | null): boolean {
-    return !this.ramBremse.halt && (!konto || this.bewertung.get(konto)?.stufe !== 'rot');
+  darfFortsetzen(ep: FlottenEpic): boolean {
+    return (!this.ramBremse.halt || Boolean(ep.ramFrei)) && (!ep.konto || this.bewertung.get(ep.konto)?.stufe !== 'rot');
+  }
+
+  /** the RAM brake is what keeps this mission from its next start or turn: the bridge offers the release then */
+  ramHaelt(ep: FlottenEpic): boolean {
+    if (!this.ramBremse.halt || ep.ramFrei || ep.pausiert || ep.limitBis || this.laufend.has(ep.nr) || !this.e.epics.includes(ep.nr)) return false;
+    return Boolean(ep.auftrag) || (ep.stufe === 'wartend' && !ep.notiz);
   }
 
   // ---- starting and continuing runs
@@ -1239,6 +1247,8 @@ class Treiber {
 
   starteLauf(ep: FlottenEpic, text: string, resume: boolean): void {
     const nr = ep.nr;
+    // a release holds for one start
+    ep.ramFrei = null;
     if (resume && ep.nachzureichen?.length) {
       text += `\nAntworten des Menschen, die Pakete sind damit wieder frei:\n${ep.nachzureichen.join('\n')}`;
       ep.nachzureichen = [];
@@ -1386,10 +1396,10 @@ class Treiber {
         if (ep.konto) this.bewertung.set(ep.konto, this.bewerten(ep.konto));
         this.ereignis(ep.nr, 'Reset des Limits vorbei: die Mission reiht sich selbst wieder ein');
       }
-      this.haltVermerken(ep, !ep.auftrag || this.laufend.has(ep.nr) ? null : ep.pausiert ? 'pause' : ep.limitBis || !this.darfFortsetzen(ep.konto) ? 'limit' : null);
+      this.haltVermerken(ep, !ep.auftrag || this.laufend.has(ep.nr) ? null : ep.pausiert ? 'pause' : ep.limitBis || !this.darfFortsetzen(ep) ? 'limit' : null);
       if (ep.limitBis) continue;
       // #61: a paused epic keeps its next turn until the person continues it
-      if (!ep.auftrag || ep.pausiert || this.laufend.has(ep.nr) || !this.darfFortsetzen(ep.konto)) continue;
+      if (!ep.auftrag || ep.pausiert || this.laufend.has(ep.nr) || !this.darfFortsetzen(ep)) continue;
       // #133: an order edge added meanwhile (forge read once per tick); a run with a PR is held in the merge queue instead (schlangeWeiter)
       if (ep.auftrag.resume && ep.sitzung && !ep.pr) {
         const vor = this.offeneVorgaenger(ep.nr);
@@ -1480,7 +1490,9 @@ class Treiber {
       for (const b of this.bilder) if (this.epic(b.nr).stufe === 'wartend' && this.epic(b.nr).notiz !== notiz) this.epic(b.nr).notiz = notiz;
       return;
     }
-    if (this.ramBremse.halt || !this.platteGenug) return;
+    // under the RAM brake only a mission the person released starts
+    const ramFrei = Object.values(this.z.epics).some((ep) => ep.stufe === 'wartend' && ep.ramFrei);
+    if ((this.ramBremse.halt && !ramFrei) || !this.platteGenug) return;
     // #95: a deactivated account gets no new epic, its running ones go on
     const gruen = this.e.konten.filter((k) => this.bewertung.get(k)?.stufe === 'gruen' && this.aktivAuf(k) < (this.e.kontoMax[k] ?? Infinity) && this.kontoAktiv(k));
     if (!gruen.length) return;
@@ -1532,6 +1544,7 @@ class Treiber {
     }
     for (const nr of plan.neu) {
       const ep = this.epic(nr);
+      if (this.ramBremse.halt && !ep.ramFrei) continue;
       // Tag P: the largest lead in the weekly window first (kontowahl.ts), on a tie the rule so far.
       // --konto-max counts the epics at work on the account, those placed in this tick too (probe 3:
       // two new epics in one tick both went to the capped account).
@@ -2184,6 +2197,7 @@ Dein Schritt bald: ${a.mensch_spaeter}${wahl}` : text);
     if (h.art === 'nachtlauf_freigeben') return this.nachtlaufFreigeben(h, ep);
     if (!ep) return this.ereignis(h.epic, `Handlung ${h.art} über die Brücke: Mission gehört nicht zu diesem Einsatz`);
     if (h.art === 'hinweis') return this.hinweis(h, ep);
+    if (h.art === 'ram_freigeben') return this.ramFreigeben(ep);
     if (h.art === 'andocken') return this.andockAuftrag(h, ep);
     if (h.art === 'widerruf') {
       const d = this.z.entscheidungen.find((x) => x.epic === h.epic && x.nr === h.nr && x.zeit === h.seit);
@@ -2668,6 +2682,21 @@ Dein Schritt bald: ${a.mensch_spaeter}${wahl}` : text);
     this.pauseVermerken(ep);
     if (ep.notiz === 'pausiert vom Menschen') ep.notiz = '';
     this.imLogbuch(nr, `Mission #${nr} fortgesetzt${ep.auftrag && !this.laufend.has(nr) ? ', der zurückgehaltene Zug geht an den Lauf' : ''}; ${HERKUNFT_BRUECKE}`);
+  }
+
+  /**
+   * The person goes on although the RAM brake holds: this mission's next start or turn runs, one only. A run held by
+   * its own ram question is told so and does not measure again (flotte/references/bloecke.md).
+   */
+  ramFreigeben(ep: FlottenEpic): void {
+    const nr = ep.nr;
+    if (!this.ramHaelt(ep)) return this.ereignis(nr, 'RAM-Freigabe über die Brücke abgelehnt: die RAM-Bremse hält die Mission gerade nicht');
+    ep.ramFrei = new Date(this.w.jetzt()).toISOString();
+    if (ep.notiz === 'wartet auf RAM ok') {
+      ep.notiz = '';
+      if (ep.auftrag) ep.auftrag.text = this.an(nr, 'Antwort auf FLOTTE-FRAGE ram: B) trotz hold starten. Der Mensch hat die RAM-Bremse freigegeben, weiter, ohne noch einmal zu messen.');
+    }
+    this.imLogbuch(nr, `Mission #${nr}: RAM-Bremse freigegeben (${this.ram?.percent_used ?? '?'} % belegt), ein Zug; ${HERKUNFT_BRUECKE}`);
   }
 
   /**
@@ -3957,7 +3986,10 @@ Herkunft: ${HERKUNFT_BRUECKE}`);
       fragen: { anzahl: offen.length, ganz: offen.some((f) => f.ganzerLauf), seit: offen.map((f) => f.seit).sort()[0] ?? null },
       pausiert: ep.pausiert ?? null,
       limitBis: ep.limitBis ?? null,
-      ramHalt: this.ramBremse.halt && !prozess,
+      ramHalt: this.ramBremse.halt && !prozess && !ep.ramFrei,
+      ramProzent: this.ram?.percent_used ?? null,
+      // the hysteresis of naechsteBremse(): going on 5 points below the warn threshold
+      ramAb: (this.e.ramWarn ?? 75) - 5,
       kontoAbgemeldet: !prozess && ep.konto && this.kontoAbgemeldet(ep.konto) ? this.kontoName(ep.konto) : null,
       schlangePlatz: this.z.schlange.includes(nr) ? this.z.schlange.indexOf(nr) + 1 : null,
       schlangeSeit: this.z.schlange.includes(nr) ? (ep.schlangeSeit ?? null) : null,
@@ -4031,6 +4063,7 @@ Herkunft: ${HERKUNFT_BRUECKE}`);
           prio: this.prio(ep.nr),
           imEinsatz: this.e.epics.includes(ep.nr),
           pausiert: ep.pausiert ?? null,
+          ramGehalten: this.ramHaelt(ep),
           prioritaet: ep.prioritaet ?? null,
           merge: this.stellung(ep),
           gestartetAm: ep.gestartetAm ?? null,

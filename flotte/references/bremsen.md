@@ -70,5 +70,9 @@ laufen in jeder Stufe weiter; die Bremse hält nur Neues zurück.
 
 - Ein Frageblock der Phase `ram` (ein Lauf hat selbst `hold` gemessen, `bloecke.md`) wird mit
   `warten` beantwortet, `weiter` folgt bei `ok`.
+- **Freigabe durch den Menschen:** Hält nur die Bremse eine Mission, trägt ihre Karte auf der Brücke
+  „Trotzdem weiter“. Der Treiber lässt dann genau einen Start oder Zug dieser Mission laufen
+  (Handlung `ram_freigeben`); einen Lauf mit offenem `ram`-Frageblock sagt er, nicht neu zu messen.
+  Die Andockprüfungen warten weiter auf `ok`.
 - **Schlägt die Messung fehl** (Exit 1 von `ram.ps1`), startet nichts; ohne Messwert gilt die
   Bremse als `hold`.
