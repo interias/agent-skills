@@ -38,6 +38,21 @@ export async function messeRam(aufrufer: AsyncAufrufer, repo: string, skript = `
   return { level: j.level as RamStufe, percent_used: j.percent_used ?? null, free_gb: j.free_gb ?? null };
 }
 
+/** below this the file cache of Docker's VM is left alone: it speeds up the next run */
+export const CACHE_AB_GB = 8;
+
+/**
+ * Docker Desktop keeps what builds and test stacks have read and written as file cache of its VM, and Windows counts
+ * it as used memory. Dropping it loses no data and stops nothing. Returns the GB of cache dropped, null when there
+ * was not enough of it or no docker-desktop VM to ask.
+ */
+export async function cacheFreigeben(aufrufer: AsyncAufrufer, abGb = CACHE_AB_GB): Promise<number | null> {
+  const skript = `c=$(awk '/^Cached:/{print $2}' /proc/meminfo); [ "$c" -gt ${abGb * 1024 * 1024} ] || exit 0; sync; echo 3 > /proc/sys/vm/drop_caches && echo "freed $c"`;
+  const r = await aufrufer('wsl.exe', ['-d', 'docker-desktop', '-u', 'root', '-e', 'sh', '-c', skript], { timeoutMs: 60_000 });
+  const kb = r.code === 0 ? /^freed (\d+)/m.exec(r.stdout)?.[1] : undefined;
+  return kb ? Math.round(Number(kb) / 104857.6) / 10 : null;
+}
+
 export function freiGb(pfad: string): number | null {
   try {
     const s = statfsSync(pfad);

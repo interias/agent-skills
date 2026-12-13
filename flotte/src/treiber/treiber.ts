@@ -15,7 +15,7 @@ import { forgeStatus, type ForgeStatus, type ForgeWelt, verknuepfen } from '../b
 import { hinzufuegen as projektHinzufuegen, klonAngebot, offeneSchluessel, type ProjektWelt } from '../befehle/projekt.ts';
 import { type EndeBlock, type FrageBlock, leseBlock, type MenschSchritt, nurBuchstaben, type Option } from '../werkzeuge/bloecke.ts';
 import { beende, beobachte, type LaufErgebnis, limitReset, type Start, starte, zugende } from '../werkzeuge/lauf.ts';
-import { type Bremse, freiGb, messeRam, naechsteBremse, type Ram, SKRIPTE } from '../werkzeuge/ressourcen.ts';
+import { type Bremse, cacheFreigeben, freiGb, messeRam, naechsteBremse, type Ram, SKRIPTE } from '../werkzeuge/ressourcen.ts';
 import { type Bewertung, bewerte, lies as liesVerbrauch, type Schwellen } from '../werkzeuge/verbrauch.ts';
 import { grund as kontoGrund, rangfolge, vorsprung } from './kontowahl.ts';
 import { entsperren, type EpicZustand, flotteDir, lebt, lies as liesZustand, neuesEpic, schreibe as schreibeZustand, sperren, startZeit, type Zustand } from '../werkzeuge/zustand.ts';
@@ -612,6 +612,10 @@ export async function fahre(e: Einstellung, w: Welt = echteWelt): Promise<Flotte
   }
 }
 
+/** Docker's file cache is dropped at most this often, and the brake waits this long for Windows to get the memory */
+const CACHE_ABSTAND_MS = 10 * 60_000;
+const CACHE_NACHLAUF_MS = 2 * 60_000;
+
 /** #147: the drivers of this process with a triage run under way; Ctrl+C ends it before the driver exits */
 const mitTriage = new Set<Treiber>();
 
@@ -627,6 +631,8 @@ class Treiber {
   adapter!: Adapter;
   ramBremse: Bremse = { halt: false, stufe: 'ok' };
   ram: Ram | null = null;
+  /** when the driver last dropped Docker's file cache; 0: never */
+  cacheGeleert = 0;
   platteGenug = true;
   bewertung = new Map<string, Bewertung>();
   letzterPing = new Map<string, number>();
@@ -1065,7 +1071,18 @@ class Treiber {
     // asynchronous: spawnSync with a timeout fails under Bun after a long wait on a child (acceptance finding 8)
     this.ram = await messeRam(this.w.langsam, this.e.repo, join(this.e.skripte, 'ram.ps1'), this.e.ramWarn);
     const vorher = this.ramBremse;
-    this.ramBremse = naechsteBremse(this.ramBremse, this.ram, this.e.ramWarn ?? 75);
+    // memory that is only Docker's file cache is given back before the brake counts it
+    const jetzt = this.w.jetzt();
+    if (!this.ram.fehler && this.ram.level !== 'ok' && jetzt - this.cacheGeleert >= CACHE_ABSTAND_MS) {
+      const gb = await cacheFreigeben(this.w.langsam);
+      if (gb !== null) {
+        this.cacheGeleert = jetzt;
+        this.ereignis(null, `RAM ${this.ram.level} (${this.ram.percent_used ?? '?'} %): ${gb} GB Docker-Cache geleert`);
+      }
+    }
+    // Windows takes a while to get the memory back: at warn the brake waits for that before it engages
+    const nachlauf = this.ram.level === 'warn' && !vorher.halt && jetzt - this.cacheGeleert < CACHE_NACHLAUF_MS;
+    if (!nachlauf) this.ramBremse = naechsteBremse(this.ramBremse, this.ram, this.e.ramWarn ?? 75);
     if (this.ramBremse.halt !== vorher.halt || Boolean(this.ramBremse.fehler) !== Boolean(vorher.fehler)) {
       this.ereignis(null, !this.ramBremse.halt ? `RAM wieder ok (${this.ram.percent_used} %): es geht weiter` : this.ram.fehler ? `RAM-Messung fehlgeschlagen (${this.ram.fehler}): nichts Neues` : `RAM ${this.ram.level} (${this.ram.percent_used ?? '?'} %): nichts Neues`);
     }
