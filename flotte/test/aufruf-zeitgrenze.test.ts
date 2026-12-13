@@ -69,3 +69,10 @@ describe('Zeitgrenze mit shell: true (#108)', () => {
     expect(lebt(kind)).toBe(false);
   }, 30_000);
 });
+
+describe('pwsh -Command liefert UTF-8', () => {
+  it('reads the umlaut of a child script: a gate that ends with „Gate grün.“ is not read as red', async () => {
+    const r = await aufrufenAsync('pwsh', ['-NoProfile', '-Command', `pwsh -NoProfile -Command "'Gate grün.'"; exit $LASTEXITCODE`], { timeoutMs: 30_000 });
+    expect(r.stdout.trim()).toBe('Gate grün.');
+  }, 40_000);
+});
