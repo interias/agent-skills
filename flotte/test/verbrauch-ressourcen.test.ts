@@ -3,7 +3,7 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ausEreignis, bewerte, lies, schreibe, type Verbrauch } from '../src/werkzeuge/verbrauch.ts';
-import { messe, messeRam, naechsteBremse } from '../src/werkzeuge/ressourcen.ts';
+import { cacheFreigeben, messe, messeRam, naechsteBremse } from '../src/werkzeuge/ressourcen.ts';
 import { aufrufen, aufrufenAsync, type AsyncAufrufer } from '../src/aufruf.ts';
 
 const H = 3_600_000;
@@ -143,5 +143,25 @@ describe('ressourcen', () => {
     expect(b).toEqual({ halt: true, stufe: 'hold', fehler: true });
     b = naechsteBremse(b, { level: 'ok', percent_used: 72, free_gb: 18 });
     expect(b).toEqual({ halt: false, stufe: 'ok' });
+  });
+});
+
+describe('cacheFreigeben', () => {
+  const stub = (stdout: string, code = 0): AsyncAufrufer => async () => ({ code, stdout, stderr: '' });
+
+  it('reports the dropped cache in GB', async () => {
+    expect(await cacheFreigeben(stub('freed 22020096\n'))).toBe(21);
+  });
+
+  it('reports nothing when the cache is small or there is no VM to ask', async () => {
+    expect(await cacheFreigeben(stub(''))).toBeNull();
+    expect(await cacheFreigeben(stub('freed 1', 1))).toBeNull();
+  });
+
+  it('asks the docker-desktop VM and names the threshold in kB', async () => {
+    let args: string[] = [];
+    await cacheFreigeben(async (_p, a) => ((args = a), { code: 0, stdout: '', stderr: '' }));
+    expect(args).toContain('docker-desktop');
+    expect(args.at(-1)).toContain('-gt 8388608');
   });
 });
