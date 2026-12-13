@@ -119,13 +119,18 @@ function jsonAus(r: Ergebnis): { code: number; json: unknown; stderr: string } {
  */
 export type AsyncAufrufer = (programm: string, args: string[], opts?: { cwd?: string; eingabe?: string; timeoutMs?: number; env?: Record<string, string>; shell?: boolean; baum?: boolean }) => Promise<Ergebnis>;
 
+// pwsh on Windows writes redirected output in the console code page; we read UTF-8. Without this the
+// closing line „Gate grün.“ of a gate arrived garbled and a green run counted as red.
+const UTF8_AUSGABE = '[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false); ';
+const mitUtf8 = (programm: string, args: string[]) => (programm === 'pwsh' ? args.map((a, i) => (args[i - 1] === '-Command' ? UTF8_AUSGABE + a : a)) : args);
+
 /** For the slow scripts (merge.ps1 waits for checks): the event loop keeps reading the runs meanwhile. */
 export const aufrufenAsync: AsyncAufrufer = (programm, args, opts = {}) =>
   new Promise((fertig) => {
     const baum = opts.shell === true || opts.baum === true;
     // children of their own: on POSIX the program leads a process group, so the time limit can end all of them
     const gruppe = process.platform !== 'win32' && baum && Boolean(opts.timeoutMs);
-    const kind = spawn(programm === 'pwsh' ? pwshPfad() : programm, args, { cwd: opts.cwd, env: opts.env ? { ...process.env, ...opts.env } : process.env, shell: opts.shell, stdio: [opts.eingabe === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'], windowsHide: true, detached: gruppe });
+    const kind = spawn(programm === 'pwsh' ? pwshPfad() : programm, mitUtf8(programm, args), { cwd: opts.cwd, env: opts.env ? { ...process.env, ...opts.env } : process.env, shell: opts.shell, stdio: [opts.eingabe === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'], windowsHide: true, detached: gruppe });
     if (gruppe && kind.pid) {
       gruppen.add(kind.pid);
       if (!beiEnde) {
